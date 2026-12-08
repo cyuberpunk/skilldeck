@@ -29,6 +29,12 @@ make install
 
 Note: `Makefile` sets `GOCACHE` and `GOPATH` inside the repo directory so builds work inside sandboxed environments where `~/go` is read-only.
 
+## Branch & release workflow
+
+- Direct pushes to `main` are blocked by branch protection. Every change goes through a feature branch and Pull Request into `main`.
+- Required CI checks (`Test & Vet`, `Secret Scan`) must be green before merging.
+- Merging a PR into `main` automatically triggers `.github/workflows/release.yml`: computes the next SemVer tag from Conventional Commits (`feat:` -> minor, `BREAKING CHANGE` / `!:` -> major, others -> patch), publishes cross-platform binaries via GoReleaser, and updates `cyuberpunk/homebrew-tap`.
+
 ## Pull request checklist
 
 - `make test` passes (Python engine tests + `go vet` + Go unit/layout tests).

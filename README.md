@@ -98,10 +98,23 @@ Project targets only create `.agents/skills` and `.claude/skills` by default; th
 - **zstd** (optional, required only for reading compressed DSH transcripts in `usage` / `mcp measure`)
 - A **Nerd Font** (such as JetBrains Mono Nerd Font) for rounded capsule pills (`` / ``)
 
-### Build and install
+### Homebrew (macOS & Linux)
 
 ```bash
-git clone <your-repo-url> skilldeck
+brew tap cyuberpunk/tap
+brew install skilldeck
+```
+
+Or in one command:
+
+```bash
+brew install cyuberpunk/tap/skilldeck
+```
+
+### Build from source
+
+```bash
+git clone https://github.com/cyuberpunk/skilldeck.git
 cd skilldeck
 make test
 make install

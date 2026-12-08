@@ -1,0 +1,79 @@
+version: 2
+
+project_name: skilldeck
+
+before:
+  hooks:
+    - python3 engine/test_skill_manager.py
+    - go vet ./...
+    - go test ./...
+
+builds:
+  - id: skilldeck
+    main: ./cmd/skilldeck
+    binary: skilldeck
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+archives:
+  - id: skilldeck
+    builds:
+      - skilldeck
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: engine/skill_manager.py
+        dst: libexec
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "Merge pull request"
+      - "Merge branch"
+
+brews:
+  - name: skilldeck
+    repository:
+      owner: cyuberpunk
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: .
+    commit_author:
+      name: github-actions[bot]
+      email: 41898282+github-actions[bot]@users.noreply.github.com
+    commit_msg_template: "chore(formula): update skilldeck to {{ .Tag }}"
+    homepage: https://github.com/cyuberpunk/skilldeck
+    description: "3-pane terminal manager for AI coding-agent skills, profiles, MCP servers, and usage telemetry"
+    license: MIT
+    dependencies:
+      - name: python@3
+      - name: zstd
+        type: optional
+    install: |
+      bin.install "skilldeck"
+      libexec.install "libexec/skill_manager.py"
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/skilldeck --version")

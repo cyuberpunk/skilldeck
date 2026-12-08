@@ -509,31 +509,47 @@ func (m model) View() string {
 	return m.dashboard()
 }
 
-func main() {
-	engine := os.Getenv("SKILL_MANAGER_ENGINE")
-	if engine == "" {
-		home, _ := os.UserHomeDir()
-		candidates := []string{
-			filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
-			filepath.Join(home, ".local/share/skilldeck/skill_manager.py"),
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+func resolveEngine() string {
+	if env := os.Getenv("SKILLDECK_ENGINE"); env != "" {
+		return env
+	}
+	if env := os.Getenv("SKILL_MANAGER_ENGINE"); env != "" {
+		return env
+	}
+	home, _ := os.UserHomeDir()
+	candidates := []string{
+		filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
+		filepath.Join(home, ".local/share/skilldeck/skill_manager.py"),
+	}
+	if exe, err := os.Executable(); err == nil {
+		if realExe, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = realExe
 		}
-		if exe, err := os.Executable(); err == nil {
-			dir := filepath.Dir(exe)
-			candidates = append(candidates,
-				filepath.Join(dir, "engine/skill_manager.py"),
-				filepath.Join(dir, "../engine/skill_manager.py"),
-			)
-		}
-		for _, c := range candidates {
-			if _, err := os.Stat(c); err == nil {
-				engine = c
-				break
-			}
-		}
-		if engine == "" {
-			engine = candidates[0]
+		dir := filepath.Dir(exe)
+		// Supports local build, tarball extract, and Homebrew Cellar (bin -> ../libexec or ../share).
+		candidates = append(candidates,
+			filepath.Join(dir, "engine/skill_manager.py"),
+			filepath.Join(dir, "../engine/skill_manager.py"),
+			filepath.Join(dir, "../libexec/skill_manager.py"),
+			filepath.Join(dir, "../share/skilldeck/skill_manager.py"),
+		)
+	}
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err == nil {
+			return c
 		}
 	}
+	return candidates[0]
+}
+
+func main() {
+	engine := resolveEngine()
 	repo := "."
 	profile := ""
 	printView := ""
@@ -561,6 +577,9 @@ func main() {
 			jsonOut = true
 		case "--color":
 			colorOut = true
+		case "-v", "--version":
+			fmt.Printf("skilldeck %s (%s, %s)\n", version, commit, date)
+			return
 		}
 	}
 	if colorOut {

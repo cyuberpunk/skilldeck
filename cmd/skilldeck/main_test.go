@@ -210,6 +210,13 @@ func TestFluidNavigationKeys(t *testing.T) {
 	}
 }
 
+func TestResolveEnginePrefersEnv(t *testing.T) {
+	t.Setenv("SKILLDECK_ENGINE", "/custom/skill_manager.py")
+	if got := resolveEngine(); got != "/custom/skill_manager.py" {
+		t.Fatalf("resolveEngine = %q, want /custom/skill_manager.py", got)
+	}
+}
+
 func TestViewRendersWithoutTerminal(t *testing.T) {
 	m := sample()
 	for _, v := range []view{vSkills, vProfiles, vMCP, vUsage, vHelp} {
