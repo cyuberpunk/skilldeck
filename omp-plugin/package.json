@@ -1,0 +1,11 @@
+{
+  "name": "skillmgr-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Skill manager: status line with loaded skills and their prompt cost, /skills Bubble Tea TUI to toggle them",
+  "omp": {
+    "name": "skillmgr",
+    "extensions": ["./index.ts"]
+  }
+}

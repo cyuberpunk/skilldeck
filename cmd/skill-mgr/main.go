@@ -1,0 +1,654 @@
+// skill-mgr: Bubble Tea front end over the Python engine.
+// The engine owns every state change; this program only reads and dispatches.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+)
+
+type Skill struct {
+	Name        string   `json:"name"`
+	Status      string   `json:"status"`
+	Global      []string `json:"global"`
+	Bytes       int      `json:"bytes"`
+	Whitelisted bool     `json:"whitelisted"`
+}
+
+// Whitelist is the always-on set, immune to profile switches.
+type Whitelist struct {
+	Skills []string `json:"skills"`
+	MCP    []string `json:"mcp"`
+}
+
+type Profile struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Global      []string `json:"global"`
+	Project     []string `json:"project"`
+	MCP         []string `json:"mcp"`
+	Active      bool     `json:"-"`
+}
+
+type MCPRow struct {
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	Tools   *int   `json:"tools"`
+	Tokens  *int64 `json:"tokens"`
+}
+
+type Usage struct {
+	Window string         `json:"window"`
+	Counts map[string]int `json:"counts"`
+}
+
+type view int
+
+const (
+	vSkills view = iota
+	vProfiles
+	vMCP
+	vUsage
+	vHelp
+)
+
+type focusArea int
+
+const (
+	fMain focusArea = iota
+	fNav
+)
+
+type model struct {
+	engine string
+	repo   string
+	v      view
+	focus  focusArea
+
+	skills   []Skill
+	profiles []Profile
+	mcp      []MCPRow
+	usage    Usage
+	white    Whitelist
+
+	cursor int
+	offset int
+	search textinput.Model
+	typing bool
+	filter string
+
+	activeProfile string
+	confirm       string
+	msg           string
+	err           error
+	width, height int
+}
+
+func run(engine string, args ...string) (string, error) {
+	cmd := exec.Command("python3", append([]string{engine}, args...)...)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return text, fmt.Errorf("%s", text)
+	}
+	return text, nil
+}
+
+func (m *model) load(engine, repo string) {
+	m.engine, m.repo = engine, repo
+	m.reloadAll()
+}
+
+func (m *model) reloadAll() {
+	m.reloadSkills()
+	m.reloadProfiles()
+	m.reloadMCP()
+	m.reloadWhitelist()
+	m.loadCachedUsage()
+}
+
+func (m *model) loadCachedUsage() {
+	out, err := run(m.engine, "state", "--json")
+	if err != nil {
+		return
+	}
+	var st struct {
+		Usage Usage `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		return
+	}
+	if len(st.Usage.Counts) > 0 {
+		m.usage = st.Usage
+	}
+}
+
+func (m *model) reloadSkills() {
+	out, err := run(m.engine, "scan", "--json", "--managed")
+	if err != nil {
+		m.err = err
+		return
+	}
+	var rows []Skill
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		m.err = err
+		return
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	m.skills = rows
+	m.clamp()
+}
+
+func (m *model) reloadProfiles() {
+	out, err := run(m.engine, "profiles", "--json")
+	if err != nil {
+		return
+	}
+	var byName map[string]Profile
+	if err := json.Unmarshal([]byte(out), &byName); err != nil {
+		return
+	}
+	names := make([]string, 0, len(byName))
+	for n := range byName {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	m.profiles = m.profiles[:0]
+	for _, n := range names {
+		p := byName[n]
+		p.Name = n
+		m.profiles = append(m.profiles, p)
+	}
+	if st, err := run(m.engine, "state"); err == nil {
+		for _, line := range strings.Split(st, "\n") {
+			if strings.HasPrefix(line, "active profile: ") {
+				m.activeProfile = strings.TrimSpace(strings.TrimPrefix(line, "active profile: "))
+			}
+		}
+	}
+	for i := range m.profiles {
+		m.profiles[i].Active = m.profiles[i].Name == m.activeProfile
+	}
+}
+
+func (m *model) reloadWhitelist() {
+	out, err := run(m.engine, "whitelist", "list", "--json")
+	if err != nil {
+		return
+	}
+	var w Whitelist
+	if err := json.Unmarshal([]byte(out), &w); err != nil {
+		return
+	}
+	m.white = w
+}
+
+func (m *model) reloadMCP() {
+	out, err := run(m.engine, "mcp", "list", "--json")
+	if err != nil {
+		return
+	}
+	var rows []MCPRow
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		return
+	}
+	m.mcp = rows
+}
+
+func (m *model) loadUsage() {
+	out, err := run(m.engine, "usage", "--since", "30", "--json")
+	if err != nil {
+		m.err = err
+		return
+	}
+	var u Usage
+	if err := json.Unmarshal([]byte(out), &u); err != nil {
+		m.err = err
+		return
+	}
+	m.usage = u
+}
+
+func (m *model) visible() []Skill {
+	if m.filter == "" {
+		return m.skills
+	}
+	q := strings.ToLower(m.filter)
+	out := make([]Skill, 0, len(m.skills))
+	for _, s := range m.skills {
+		if strings.Contains(strings.ToLower(s.Name+" "+s.Status), q) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (m *model) clamp() {
+	n := len(m.visible())
+	if m.cursor >= n {
+		m.cursor = max(0, n-1)
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+}
+
+func (m model) Init() tea.Cmd { return nil }
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case tea.KeyMsg:
+		if m.typing {
+			switch msg.String() {
+			case "enter", "esc":
+				m.typing = false
+				m.search.Blur()
+				m.filter = m.search.Value()
+				m.cursor = 0
+				return m, nil
+			}
+			var cmd tea.Cmd
+			m.search, cmd = m.search.Update(msg)
+			m.filter = m.search.Value()
+			m.cursor = 0
+			return m, cmd
+		}
+		if m.confirm != "" {
+			switch msg.String() {
+			case "y":
+				m.apply(m.confirm)
+			default:
+				m.msg = "cancelled"
+			}
+			m.confirm = ""
+			return m, nil
+		}
+		return m.handleKey(msg.String())
+	}
+	return m, nil
+}
+
+func (m *model) switchView(target view) {
+	if m.v == target && target != vUsage {
+		return
+	}
+	m.v = target
+	m.cursor = 0
+	m.offset = 0
+	if target == vUsage && len(m.usage.Counts) == 0 {
+		m.loadUsage()
+	}
+}
+
+func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	case "/":
+		m.focus = fMain
+		m.v = vSkills
+		m.typing = true
+		m.search.Focus()
+		return m, nil
+	case "?":
+		m.switchView(vHelp)
+		return m, nil
+	case "esc":
+		m.focus = fMain
+		m.filter = ""
+		m.search.SetValue("")
+		m.switchView(vSkills)
+		return m, nil
+	case "tab":
+		m.switchView(view((int(m.v) + 1) % 5))
+		return m, nil
+	case "shift+tab":
+		m.switchView(view((int(m.v) + 4) % 5))
+		return m, nil
+	case "1", "s":
+		m.switchView(vSkills)
+		return m, nil
+	case "2", "p":
+		m.switchView(vProfiles)
+		return m, nil
+	case "3", "m":
+		m.switchView(vMCP)
+		return m, nil
+	case "4", "u":
+		m.v = vUsage
+		m.cursor = 0
+		m.offset = 0
+		m.loadUsage()
+		return m, nil
+	case "5":
+		m.switchView(vHelp)
+		return m, nil
+	case "h", "left":
+		if m.width >= 116 {
+			m.focus = fNav
+		}
+		return m, nil
+	case "l", "right":
+		m.focus = fMain
+		return m, nil
+	}
+
+	// Sidebar focus lets j/k step directly through views, enter jumps into main pane.
+	if m.focus == fNav {
+		switch key {
+		case "down", "j":
+			m.switchView(view((int(m.v) + 1) % 5))
+		case "up", "k":
+			m.switchView(view((int(m.v) + 4) % 5))
+		case "enter":
+			m.focus = fMain
+		}
+		return m, nil
+	}
+
+	switch key {
+	case "down", "j":
+		if m.cursor < m.listLen()-1 {
+			m.cursor++
+		}
+	case "up", "k":
+		if m.cursor > 0 {
+			m.cursor--
+		}
+	case "g":
+		m.cursor = 0
+	case "G":
+		m.cursor = max(0, m.listLen()-1)
+	}
+
+	switch m.v {
+	case vSkills:
+		rows := m.visible()
+		if len(rows) == 0 || m.cursor >= len(rows) {
+			return m, nil
+		}
+		name, whitelisted := rows[m.cursor].Name, rows[m.cursor].Whitelisted
+		switch key {
+		case " ":
+			m.confirm = "global:" + name
+		case "!":
+			if whitelisted {
+				m.apply("unwhite-skill:" + name)
+			} else {
+				m.apply("white-skill:" + name)
+			}
+		case "a":
+			m.apply("attach:" + name)
+		case "d":
+			m.confirm = "detach:" + name
+		}
+	case vProfiles:
+		if key == "enter" && m.cursor < len(m.profiles) {
+			m.confirm = "profile:" + m.profiles[m.cursor].Name
+		}
+	case vMCP:
+		if m.cursor >= len(m.mcp) {
+			return m, nil
+		}
+		server := m.mcp[m.cursor].Name
+		switch key {
+		case " ":
+			m.confirm = "mcp:" + server
+		case "!":
+			if m.isWhiteMCP(server) {
+				m.apply("unwhite-mcp:" + server)
+			} else {
+				m.apply("white-mcp:" + server)
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m *model) isWhiteMCP(name string) bool {
+	for _, n := range m.white.MCP {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *model) listLen() int {
+	switch m.v {
+	case vProfiles:
+		return len(m.profiles)
+	case vMCP:
+		return len(m.mcp)
+	case vUsage:
+		return len(m.usage.Counts)
+	}
+	return len(m.visible())
+}
+
+func (m *model) apply(action string) {
+	kind, arg, _ := strings.Cut(action, ":")
+	var out string
+	var err error
+	switch kind {
+	case "global":
+		state := "on"
+		for _, s := range m.skills {
+			if s.Name == arg && len(s.Global) > 0 {
+				state = "off"
+			}
+		}
+		out, err = run(m.engine, "global", arg, state)
+	case "attach":
+		out, err = run(m.engine, "attach", arg, m.repo)
+	case "detach":
+		out, err = run(m.engine, "detach", arg, m.repo)
+	case "profile":
+		out, err = run(m.engine, "profile", arg, "--repo", m.repo)
+		m.activeProfile = arg
+	case "mcp":
+		state := "on"
+		for _, r := range m.mcp {
+			if r.Name == arg && r.Enabled {
+				state = "off"
+			}
+		}
+		out, err = run(m.engine, "mcp", state, arg)
+	case "white-skill":
+		out, err = run(m.engine, "whitelist", "add", "skill", arg)
+	case "unwhite-skill":
+		out, err = run(m.engine, "whitelist", "remove", "skill", arg)
+	case "white-mcp":
+		out, err = run(m.engine, "whitelist", "add", "mcp", arg)
+	case "unwhite-mcp":
+		out, err = run(m.engine, "whitelist", "remove", "mcp", arg)
+	}
+	if err != nil {
+		m.err = err
+		return
+	}
+	m.err = nil
+	m.msg = firstLine(out)
+	m.reloadAll()
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i] + " ..."
+	}
+	return s
+}
+
+// size fills in a usable default before the first WindowSizeMsg, so the view
+// renders even on a pipe or a pty that never reports a size.
+func (m model) size() (int, int) {
+	w, h := m.width, m.height
+	if w <= 0 {
+		w = 126
+	}
+	if h <= 0 {
+		h = 30
+	}
+	return w, h
+}
+
+func (m model) View() string {
+	return m.dashboard()
+}
+
+func main() {
+	engine := os.Getenv("SKILL_MANAGER_ENGINE")
+	if engine == "" {
+		home, _ := os.UserHomeDir()
+		candidates := []string{
+			filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
+			filepath.Join(home, ".local/share/skill-mgr/skill_manager.py"),
+		}
+		if exe, err := os.Executable(); err == nil {
+			dir := filepath.Dir(exe)
+			candidates = append(candidates,
+				filepath.Join(dir, "engine/skill_manager.py"),
+				filepath.Join(dir, "../engine/skill_manager.py"),
+			)
+		}
+		for _, c := range candidates {
+			if _, err := os.Stat(c); err == nil {
+				engine = c
+				break
+			}
+		}
+		if engine == "" {
+			engine = candidates[0]
+		}
+	}
+	repo := "."
+	profile := ""
+	printView := ""
+	jsonOut := false
+	colorOut := false
+	args := os.Args[1:]
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--repo":
+			if i+1 < len(args) {
+				repo = args[i+1]
+				i++
+			}
+		case "--profile":
+			if i+1 < len(args) {
+				profile = args[i+1]
+				i++
+			}
+		case "--print":
+			if i+1 < len(args) {
+				printView = args[i+1]
+				i++
+			}
+		case "--json":
+			jsonOut = true
+		case "--color":
+			colorOut = true
+		}
+	}
+	if colorOut {
+		lipgloss.SetColorProfile(termenv.TrueColor)
+	}
+	if abs, err := filepath.Abs(repo); err == nil {
+		repo = abs
+	}
+
+	if profile != "" {
+		out, err := run(engine, "profile", profile, "--repo", repo)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(out)
+		// Applying a profile from a script or agent has no TUI to open.
+		if printView == "" && !jsonOut && !isTTY() {
+			return
+		}
+	}
+
+	ti := textinput.New()
+	ti.Prompt = "/ "
+	ti.Placeholder = "filter"
+	m := model{search: ti, width: 126, height: 40}
+	m.load(engine, repo)
+	// The header carries the state, not the engine path; keep the message slot
+	// for the result of the last action.
+	m.msg = ""
+
+	// Non-interactive path: agents and scripts cannot attach to a TTY.
+	if printView != "" || jsonOut {
+		m.v = parseView(printView)
+		if m.v == vUsage {
+			m.loadUsage()
+		}
+		switch {
+		case jsonOut:
+			switch m.v {
+			case vProfiles:
+				emit(m.profiles)
+			case vMCP:
+				emit(m.mcp)
+			case vUsage:
+				emit(m.usage)
+			default:
+				emit(m.skills)
+			}
+		default:
+			fmt.Println(m.View())
+		}
+		return
+	}
+
+	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func isTTY() bool {
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}
+
+func parseView(s string) view {
+	switch s {
+	case "profiles":
+		return vProfiles
+	case "mcp":
+		return vMCP
+	case "usage":
+		return vUsage
+	case "help":
+		return vHelp
+	}
+	return vSkills
+}
+
+func emit(v any) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println(string(b))
+}

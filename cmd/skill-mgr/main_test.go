@@ -1,0 +1,221 @@
+// Package main tests the model, not the terminal.
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+func key(s string) tea.KeyMsg {
+	switch s {
+	case " ":
+		return tea.KeyMsg{Type: tea.KeySpace}
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func sample() model {
+	ti := textinput.New()
+	return model{
+		v:        vSkills,
+		search:   ti,
+		width:    100,
+		height:   30,
+		skills:   []Skill{{Name: "alpha", Status: "global", Global: []string{".dsh/skills"}}, {Name: "beta", Status: "project-only"}},
+		mcp:      []MCPRow{{Name: "srv", Enabled: true}},
+		usage:    Usage{Window: "30d", Counts: map[string]int{"alpha": 3}},
+		profiles: []Profile{{Name: "coding", Description: "rust"}},
+	}
+}
+
+func TestCursorClamps(t *testing.T) {
+	m := sample()
+	mm, _ := m.Update(key("k"))
+	if mm.(model).cursor != 0 {
+		t.Fatalf("cursor went below 0")
+	}
+	mm, _ = mm.(model).Update(key("j"))
+	mm, _ = mm.(model).Update(key("j"))
+	if mm.(model).cursor != 1 {
+		t.Fatalf("cursor past last row: %d", mm.(model).cursor)
+	}
+}
+
+func TestGlobalRequiresConfirm(t *testing.T) {
+	m := sample()
+	mm, _ := m.Update(key(" "))
+	if mm.(model).confirm != "global:alpha" {
+		t.Fatalf("space should arm confirm, got %q", mm.(model).confirm)
+	}
+	mm, _ = mm.(model).Update(key("n"))
+	if mm.(model).confirm != "" || mm.(model).msg != "cancelled" {
+		t.Fatalf("n should cancel, msg=%q", mm.(model).msg)
+	}
+}
+
+func TestMCPToggleArmsConfirm(t *testing.T) {
+	m := sample()
+	m.v = vMCP
+	mm, _ := m.Update(key(" "))
+	if got := mm.(model); got.confirm != "mcp:srv" {
+		t.Fatalf("space on mcp view should arm confirm, got %q", got.confirm)
+	}
+}
+
+func TestProfileEnterArmsConfirm(t *testing.T) {
+	m := sample()
+	m.v = vProfiles
+	mm, _ := m.Update(key("enter"))
+	if got := mm.(model); got.confirm != "profile:coding" {
+		t.Fatalf("enter on profile should arm confirm, got %q", got.confirm)
+	}
+}
+
+func TestWhitelistedSkillIsMarked(t *testing.T) {
+	m := sample()
+	m.skills[0].Whitelisted = true
+	out := m.View()
+	if !strings.Contains(out, "always") {
+		t.Fatalf("whitelisted skill should be marked always:\n%s", out)
+	}
+}
+
+func TestWhitelistParsesEngineJSON(t *testing.T) {
+	var w Whitelist
+	in := `{"skills":["alpha"],"mcp":["srv"]}`
+	if err := json.Unmarshal([]byte(in), &w); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(w.Skills) != 1 || len(w.MCP) != 1 || w.Skills[0] != "alpha" {
+		t.Fatalf("unexpected whitelist: %+v", w)
+	}
+}
+
+func TestMCPWhitelistLookup(t *testing.T) {
+	m := sample()
+	m.white = Whitelist{MCP: []string{"srv"}}
+	if !m.isWhiteMCP("srv") {
+		t.Fatalf("whitelisted server not found")
+	}
+	if m.isWhiteMCP("other") {
+		t.Fatalf("unlisted server reported as whitelisted")
+	}
+}
+
+func TestFilterNarrowsAndResetsCursor(t *testing.T) {
+	m := sample()
+	m.cursor = 1
+	m.filter = "alph"
+	rows := m.visible()
+	if len(rows) != 1 || rows[0].Name != "alpha" {
+		t.Fatalf("filter did not narrow: %+v", rows)
+	}
+	m.clamp()
+	if m.cursor != 0 {
+		t.Fatalf("cursor should clamp into filtered rows, got %d", m.cursor)
+	}
+}
+
+func TestScanJSONIsList(t *testing.T) {
+	var data []Skill
+	in := `[{"name":"a","status":"global","global":[".dsh/skills"],"bytes":12},{"name":"b","status":"dangling","global":[],"bytes":0}]`
+	if err := json.Unmarshal([]byte(in), &data); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(data) != 2 || data[0].Name != "a" || data[1].Status != "dangling" {
+		t.Fatalf("unexpected rows: %+v", data)
+	}
+}
+
+func TestProfilesJSONIsMap(t *testing.T) {
+	var data map[string]Profile
+	in := `{"coding":{"global":["a"],"project":["b"],"mcp":[]}}`
+	if err := json.Unmarshal([]byte(in), &data); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	p, ok := data["coding"]
+	if !ok || len(p.Global) != 1 || len(p.Project) != 1 {
+		t.Fatalf("unexpected profile: %+v", data)
+	}
+}
+
+func TestUsageJSONShape(t *testing.T) {
+	var u Usage
+	in := `{"window":"30d","counts":{"alpha":3,"beta":1},"perRepo":{},"skippedFiles":0}`
+	if err := json.Unmarshal([]byte(in), &u); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if u.Window != "30d" || u.Counts["alpha"] != 3 {
+		t.Fatalf("unexpected usage: %+v", u)
+	}
+}
+
+func TestNarrowLayoutDropsRail(t *testing.T) {
+	m := sample()
+	m.width, m.height = 70, 24
+	out := m.View()
+	if strings.Contains(out, "SKILL CATALOG") {
+		t.Fatalf("rail should be dropped below 88 columns")
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if w := lipgloss.Width(line); w > 70 {
+			t.Fatalf("line wider than terminal: %d cols: %q", w, line)
+		}
+	}
+}
+
+func TestWideLayoutHasThreePanes(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 36
+	out := m.View()
+	for _, want := range []string{"workspace", "inspector", "overview", "SKILL CATALOG"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in 3-pane layout", want)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if w := lipgloss.Width(line); w > 126 {
+			t.Fatalf("line wider than terminal: %d cols: %q", w, line)
+		}
+	}
+}
+
+func TestFluidNavigationKeys(t *testing.T) {
+	m := sample()
+	m.width = 126
+	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	if mm.(model).v != vProfiles {
+		t.Fatalf("tab should move to profiles, got %v", mm.(model).v)
+	}
+	mm, _ = mm.(model).Update(key("3"))
+	if mm.(model).v != vMCP {
+		t.Fatalf("3 should jump to MCP, got %v", mm.(model).v)
+	}
+	mm, _ = mm.(model).Update(key("h"))
+	if mm.(model).focus != fNav {
+		t.Fatalf("h should focus sidebar")
+	}
+	mm, _ = mm.(model).Update(key("l"))
+	if mm.(model).focus != fMain {
+		t.Fatalf("l should return focus to main pane")
+	}
+}
+
+func TestViewRendersWithoutTerminal(t *testing.T) {
+	m := sample()
+	for _, v := range []view{vSkills, vProfiles, vMCP, vUsage, vHelp} {
+		m.v = v
+		if out := m.View(); out == "" {
+			t.Fatalf("view %d rendered empty", v)
+		}
+	}
+}

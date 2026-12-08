@@ -1,0 +1,784 @@
+#!/usr/bin/env python3
+"""skill-manager engine: one writer for skill and MCP state.
+
+Library -> ~/.agents/library/skills (NOT a DSH global root; DSH scans
+~/.agents/skills, so keeping the library elsewhere is what makes "off"
+actually off).
+All paths are injectable (home=...) so tests never touch the real ~.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+LIBRARY = ".agents/library/skills"
+PROFILES = ".agents/skill-profiles"
+STATE = ".agents/skill-state.json"
+POOL = ".dsh/skills-ondemand"
+ARCHIVE = ".dsh/skill-archive"
+MCP_STORE = ".dsh/storages/mcp_manager.json"
+GLOBAL_TARGETS = [".dsh/skills", ".claude/skills", ".config/opencode/skills",
+                  ".omp/agent/skills", ".pi/agent/skills", ".codex/skills"]
+PROJECT_TARGETS = [".agents/skills", ".claude/skills", ".opencode/skills",
+                   ".omp/skills", ".codex/skills", ".pi/skills"]
+
+
+import re
+
+SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def validate_name(name: str, kind: str = "name") -> str:
+    """Reject path traversal, separators, and hidden names before joining paths."""
+    if not isinstance(name, str) or not SAFE_NAME_RE.match(name) or ".." in name:
+        raise SystemExit(f"invalid {kind}: {name!r}")
+    return name
+
+
+def _atomic_write(path: Path, content: str, mode: int | None = None) -> None:
+    """Write via a random temp file in the same dir and replace atomically."""
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        if mode is not None:
+            os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf8") as f:
+            f.write(content)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def library_root(home: Path) -> Path:
+    return home / LIBRARY
+
+
+def _skill_desc_bytes(path: Path) -> int:
+    f = path / "SKILL.md"
+    return f.stat().st_size if f.is_file() else 0
+
+
+def _is_link_to(link: Path, target: Path) -> bool:
+    return link.is_symlink() and os.path.realpath(link) == os.path.realpath(target)
+
+
+def library_names(home: Path) -> list[str]:
+    lib = library_root(home)
+    if not lib.is_dir():
+        return []
+    return sorted(p.name for p in lib.iterdir()
+                  if not p.name.startswith(".") and (p / "SKILL.md").is_file())
+
+
+# ---------------------------------------------------------------- state
+
+def load_state(home: Path) -> dict:
+    p = home / STATE
+    try:
+        st = json.loads(p.read_text())
+    except (OSError, ValueError):
+        st = {}
+    st.setdefault("version", 1)
+    st.setdefault("profiles", {"active": None, "perRepo": {}})
+    st.setdefault("global", [])
+    st.setdefault("whitelist", {"skills": [], "mcp": []})
+    st["whitelist"].setdefault("skills", [])
+    st["whitelist"].setdefault("mcp", [])
+    st.setdefault("mcpCache", {})
+    st.setdefault("usage", {"window": "30d", "files": {}, "counts": {}, "perRepo": {}})
+    return st
+
+
+def save_state(home: Path, st: dict) -> None:
+    _atomic_write(home / STATE, json.dumps(st, indent=2, sort_keys=True), mode=0o600)
+
+
+# ---------------------------------------------------------------- scan
+
+def scan(home: Path) -> list[dict]:
+    """Return one row per skill name with its locations and load status."""
+    rows: dict[str, dict] = {}
+
+    def row(name: str) -> dict:
+        return rows.setdefault(name, {"name": name, "global": [], "pool": False,
+                                      "archived": False, "library": False,
+                                      "bytes": 0, "dangling": []})
+
+    lib = library_root(home)
+    if lib.is_dir():
+        for p in sorted(lib.iterdir()):
+            if p.name.startswith("."):
+                continue
+            r = row(p.name)
+            r["library"] = (p / "SKILL.md").is_file()
+            r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
+
+    for t in GLOBAL_TARGETS:
+        d = home / t
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if p.name.startswith("."):
+                continue
+            r = row(p.name)
+            if p.is_symlink() and not p.exists():
+                r["dangling"].append(t)
+                continue
+            if p.is_dir():
+                r["global"].append(t)
+                r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
+
+    for name in list(rows):
+        if (home / POOL / name).is_dir():
+            rows[name]["pool"] = True
+        if (home / ARCHIVE / name).is_dir():
+            rows[name]["archived"] = True
+
+    lib_root = os.path.realpath(library_root(home))
+    out = []
+    for name in sorted(rows):
+        r = rows[name]
+        status = ("global" if r["global"] else
+                  "archived" if r["archived"] else
+                  "pool" if r["pool"] else
+                  "dangling" if r["dangling"] else "project-only")
+        r["status"] = status
+        st_wl = load_state(home)["whitelist"]["skills"]
+        r["whitelisted"] = name in st_wl
+        # managed: this library owns it, or a target link points back into the library
+        managed = r["library"]
+        if not managed:
+            for t in r["global"]:
+                p = home / t / name
+                if p.is_symlink() and os.path.realpath(p).startswith(lib_root + os.sep):
+                    managed = True
+                    break
+        r["managed"] = managed
+        out.append(r)
+    return out
+
+
+# ---------------------------------------------------------------- links
+
+# Writing six dot-dirs into every repo is noise. A project target is written
+# only when it already exists, or when it is one of the two agent homes in use.
+DEFAULT_PROJECT_TARGETS = [".agents/skills", ".claude/skills"]
+
+
+def project_targets(repo: Path) -> list[str]:
+    return [t for t in PROJECT_TARGETS
+            if t in DEFAULT_PROJECT_TARGETS or (repo / t).is_dir()]
+
+
+def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False) -> list[str]:
+    validate_name(name, "skill")
+    src = library_root(home) / name
+    if not src.is_dir():
+        raise SystemExit(f"not in library: {src}")
+    done = []
+    for t in project_targets(repo):
+        dst_dir = repo / t
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        dst = dst_dir / name
+        if dst.is_symlink():
+            if _is_link_to(dst, src):
+                done.append(f"ok {dst}")
+                continue
+            dst.unlink()
+        elif dst.exists():
+            if tolerate_real:
+                done.append(f"skip real dir {dst}")
+                continue
+            raise SystemExit(f"refuse: real file/dir exists at {dst}")
+        os.symlink(src, dst)
+        done.append(f"linked {dst}")
+    return done
+
+
+def detach(home: Path, name: str, repo: Path) -> list[str]:
+    validate_name(name, "skill")
+    src = library_root(home) / name
+    done = []
+    for t in project_targets(repo):
+        dst = repo / t / name
+        if dst.is_symlink() and (_is_link_to(dst, src) or not dst.exists()):
+            dst.unlink()
+            done.append(f"removed {dst}")
+        elif dst.exists():
+            done.append(f"skip real dir {dst}")
+    return done
+
+
+def set_global(home: Path, name: str, on: bool, tolerate_real: bool = False) -> list[str]:
+    validate_name(name, "skill")
+    src = library_root(home) / name
+    if not on and name in load_state(home)["whitelist"]["skills"]:
+        raise SystemExit(f"refuse: {name} is whitelisted; remove it from the whitelist first")
+    done = []
+    for t in GLOBAL_TARGETS:
+        dst = home / t / name
+        if on:
+            if not src.is_dir():
+                raise SystemExit(f"not in library: {src}")
+            (home / t).mkdir(parents=True, exist_ok=True)
+            if dst.is_symlink():
+                dst.unlink()
+            elif dst.exists():
+                if tolerate_real:
+                    done.append(f"skip real dir {dst}")
+                    continue
+                raise SystemExit(f"refuse: real file/dir exists at {dst}")
+            os.symlink(src, dst)
+            done.append(f"global on {dst}")
+        else:
+            if dst.is_symlink():
+                dst.unlink()
+                done.append(f"global off {dst}")
+            elif dst.exists():
+                done.append(f"skip real dir {dst}")
+    return done
+
+
+def archive(home: Path, name: str) -> str:
+    validate_name(name, "skill")
+    src = library_root(home) / name
+    dst = home / ARCHIVE / name
+    if not src.is_dir():
+        raise SystemExit(f"not in library: {src}")
+    if dst.exists():
+        raise SystemExit(f"archive already has {dst}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return f"archived {dst}"
+
+
+def restore(home: Path, name: str) -> str:
+    validate_name(name, "skill")
+    src = home / ARCHIVE / name
+    dst = library_root(home) / name
+    if not src.is_dir():
+        raise SystemExit(f"not archived: {src}")
+    if dst.exists():
+        raise SystemExit(f"library already has {dst}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return f"restored {dst}"
+
+
+def audit(home: Path) -> list[str]:
+    bad = []
+    for root in [home / t for t in GLOBAL_TARGETS + PROJECT_TARGETS]:
+        if root.is_dir():
+            for p in root.iterdir():
+                if p.is_symlink() and not p.exists():
+                    bad.append(str(p))
+    return bad
+
+
+# ---------------------------------------------------------------- profiles
+
+def profiles_dir(home: Path) -> Path:
+    return home / PROFILES
+
+
+def list_profiles(home: Path) -> list[str]:
+    d = profiles_dir(home)
+    return sorted(p.stem for p in d.glob("*.json")) if d.is_dir() else []
+
+
+def load_profile(home: Path, name: str) -> dict:
+    validate_name(name, "profile")
+    p = profiles_dir(home) / f"{name}.json"
+    if not p.is_file():
+        raise SystemExit(f"no profile: {name} (have: {', '.join(list_profiles(home)) or 'none'})")
+    try:
+        prof = json.loads(p.read_text())
+    except ValueError as e:
+        raise SystemExit(f"profile {name} is not valid JSON: {e}")
+    prof.setdefault("global", [])
+    prof.setdefault("project", [])
+    prof.setdefault("mcp", [])
+    prof["name"] = prof.get("name", name)
+    return prof
+
+
+def validate_profile(home: Path, prof: dict) -> None:
+    lib = library_root(home)
+    names = prof["global"] + prof["project"]
+    for n in names:
+        validate_name(n, "skill")
+    missing = [n for n in names if not (lib / n / "SKILL.md").is_file()]
+    if missing:
+        raise SystemExit(f"profile {prof['name']} names skills missing from the library: "
+                         + ", ".join(sorted(set(missing))))
+    dupes = {n for n in names if names.count(n) > 1}
+    if dupes:
+        raise SystemExit(f"profile {prof['name']} repeats: " + ", ".join(sorted(dupes)))
+
+
+def wl_add(home: Path, kind: str, name: str) -> list[str]:
+    """Whitelist entries always load, whatever profile is active."""
+    validate_name(name, kind)
+    st = load_state(home)
+    wl = st["whitelist"]
+    if kind == "skills":
+        if not (library_root(home) / name / "SKILL.md").is_file():
+            raise SystemExit(f"not in library: {library_root(home) / name}")
+        if name not in wl["skills"]:
+            wl["skills"].append(name)
+            wl["skills"].sort()
+        save_state(home, st)
+        set_global(home, name, True, tolerate_real=True)
+        return [f"whitelisted skill {name}"]
+    if name not in wl["mcp"]:
+        wl["mcp"].append(name)
+        wl["mcp"].sort()
+    save_state(home, st)
+    return [f"whitelisted mcp {name}"] + mcp_toggle(home, name, True)
+
+
+def wl_remove(home: Path, kind: str, name: str) -> list[str]:
+    st = load_state(home)
+    wl = st["whitelist"]
+    if name not in wl[kind]:
+        raise SystemExit(f"{name} is not whitelisted")
+    wl[kind].remove(name)
+    save_state(home, st)
+    return [f"removed {name} from the {kind} whitelist; it keeps its current state"]
+
+
+def profile_apply(home: Path, name: str, repo: Path | None, include_global: bool) -> list[str]:
+    prof = load_profile(home, name)
+    validate_profile(home, prof)
+    st = load_state(home)
+    wl = st["whitelist"]
+    done = []
+    if include_global:
+        # Switching profiles replaces the global set, except for whitelisted
+        # skills: those survive every switch by design.
+        keep = set(prof["global"]) | set(wl["skills"])
+        for row in scan(home):
+            if row["global"] and row["name"] not in keep:
+                done += set_global(home, row["name"], False)
+        for n in sorted(set(prof["global"]) | set(wl["skills"])):
+            if (library_root(home) / n / "SKILL.md").is_file():
+                done += set_global(home, n, True, tolerate_real=True)
+    if repo:
+        for n in prof["project"]:
+            done += attach(home, n, repo, tolerate_real=True)
+    st["profiles"]["active"] = name
+    if repo:
+        st["profiles"]["perRepo"][str(repo)] = name
+    if include_global:
+        st["global"] = sorted(set(prof["global"]) | set(wl["skills"]))
+    # whitelisted MCP servers stay on across profile switches
+    wanted_mcp = set(prof.get("mcp", [])) | set(wl["mcp"])
+    st["mcp"] = sorted(wanted_mcp)
+    for server in sorted(wanted_mcp):
+        try:
+            done += mcp_toggle(home, server, True)
+        except SystemExit as e:
+            done.append(str(e))
+    save_state(home, st)
+    return done or [f"profile {name}: nothing to do"]
+
+
+# ---------------------------------------------------------------- mcp
+
+def mcp_store(home: Path) -> Path:
+    return home / MCP_STORE
+
+
+def mcp_rows(home: Path) -> list[dict]:
+    p = mcp_store(home)
+    if not p.is_file():
+        return []
+    try:
+        d = json.loads(p.read_text())
+    except ValueError:
+        return []
+    servers = d.get("tables", {}).get("servers", {})
+    cache = load_state(home).get("mcpCache", {}).get("servers", {})
+    rows = []
+    for name in sorted(servers):
+        s = servers[name]
+        c = cache.get(name, {})
+        rows.append({"name": name, "enabled": bool(s.get("enabled")),
+                     "transport": s.get("transport"), "tools": c.get("tools"),
+                     "tokens": c.get("tokens")})
+    return rows
+
+
+def mcp_measure(home: Path) -> dict:
+    """Measure per-server tool count and schema cost from the newest DSH transcript.
+
+    The engine cannot call MCP tools, so it reads what the harness already wrote:
+    the system message holds ToolArgsMap and ToolOutputMap with one entry per tool.
+    """
+    dsh = home / ".dsh/sessions"
+    if not dsh.is_dir():
+        raise SystemExit(f"no DSH sessions under {dsh}")
+    sessions = sorted(dsh.glob("*/*/session.v4.jsonl.zstd"), key=lambda p: p.stat().st_mtime, reverse=True)
+    text = None
+    for path in sessions[:5]:
+        lines = _transcript_lines(path)
+        if not lines:
+            continue
+        for line in reversed(lines):
+            if '"system/message"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            content = (r.get("data") or {}).get("message", {}).get("content") or []
+            if content and isinstance(content[0], dict) and content[0].get("text"):
+                text = content[0]["text"]
+                break
+        if text:
+            break
+    if not text:
+        raise SystemExit("no readable system message in recent DSH sessions")
+
+    import re
+    args_start = text.find("interface ToolArgsMap")
+    out_start = text.find("interface ToolOutputMap")
+    segments = []
+    if args_start >= 0 and out_start > args_start:
+        segments.append(text[args_start:out_start])
+        segments.append(text[out_start:])
+    elif out_start >= 0:
+        segments.append(text[out_start:])
+    else:
+        raise SystemExit("no tool schema sections in the system message")
+
+    pattern = re.compile(r'^  "?([A-Za-z0-9_-]+)"?\s*:\s*', re.M)
+    # One tool appears twice: once in ToolArgsMap, once in ToolOutputMap. Both
+    # segments are real prompt cost, but the tool count is per distinct name.
+    chars: dict[str, int] = {}
+    names: dict[str, set] = {}
+    for seg in segments:
+        entries = [(m.group(1), m.start()) for m in pattern.finditer(seg)]
+        entries.append(("__END__", len(seg)))
+        for i in range(len(entries) - 1):
+            name, start = entries[i]
+            end = entries[i + 1][1]
+            if not name.startswith("mcp__"):
+                continue
+            parts = name.split("__")
+            if len(parts) < 2:
+                continue
+            server = parts[1]
+            chars[server] = chars.get(server, 0) + (end - start)
+            names.setdefault(server, set()).add(name)
+
+    st = load_state(home)
+    servers = {}
+    for server, total in chars.items():
+        servers[server] = {"tools": len(names[server]), "chars": total,
+                           "tokens": (total + 3) // 4}
+    st["mcpCache"] = {"measuredAt": int(time.time()), "servers": servers}
+    save_state(home, st)
+    return {"measuredAt": st["mcpCache"]["measuredAt"], "servers": servers}
+
+
+def mcp_toggle(home: Path, name: str, on: bool) -> list[str]:
+    p = mcp_store(home)
+    if not p.is_file():
+        raise SystemExit(f"no MCP storage at {p}")
+    d = json.loads(p.read_text())
+    servers = d.get("tables", {}).get("servers", {})
+    if name not in servers:
+        raise SystemExit(f"no MCP server named {name} (have: {', '.join(sorted(servers))})")
+    if not on and name in load_state(home)["whitelist"]["mcp"]:
+        raise SystemExit(f"refuse: mcp {name} is whitelisted; remove it from the whitelist first")
+    servers[name]["enabled"] = on
+    servers[name]["updatedAt"] = int(time.time() * 1000)
+    _atomic_write(p, json.dumps(d, indent=1), mode=0o600)
+    return [f"mcp {name} {'enabled' if on else 'disabled'}: restart DSH to apply"]
+
+
+# ---------------------------------------------------------------- usage
+
+def _transcript_lines(path: Path):
+    """DSH writes zstd-compressed jsonl; Claude and OMP write plain jsonl."""
+    try:
+        if path.suffix != ".zstd":
+            return path.read_text(encoding="utf8", errors="ignore").splitlines()
+        out = subprocess.run(["zstd", "-dc", str(path)], capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout.decode("utf8", "ignore").splitlines()
+
+
+def _skill_calls_from_lines(lines: list[str], dsh: bool):
+    """Return (cwd, Counter-like dict of skill name -> calls, skipped lines)."""
+    counts: dict[str, int] = {}
+    cwd = None
+    skipped = 0
+    for line in lines:
+        if '"skill"' not in line and '"Skill"' not in line and '"cwd"' not in line:
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            skipped += 1
+            continue
+        if not isinstance(r, dict):
+            continue
+        data = r.get("data") or {}
+        if dsh and r.get("type") == "session" and isinstance(data.get("cwd"), str):
+            cwd = data["cwd"]
+        name = data.get("name") if isinstance(data, dict) else None
+        if name not in ("skill", "Skill"):
+            continue
+        args = data.get("arguments") or data.get("input") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = {}
+        if not isinstance(args, dict):
+            continue
+        sk = args.get("name") or args.get("skill") or args.get("command")
+        if isinstance(sk, str) and sk:
+            counts[sk] = counts.get(sk, 0) + 1
+    return cwd, counts, skipped
+
+
+def _session_files(home: Path) -> list[tuple[Path, bool]]:
+    files: list[tuple[Path, bool]] = []
+    dsh = home / ".dsh/sessions"
+    if dsh.is_dir():
+        files += [(p, True) for p in dsh.glob("*/*/session.v4.jsonl.zstd")]
+    claude = home / ".claude/projects"
+    if claude.is_dir():
+        files += [(p, False) for p in claude.glob("*/*.jsonl")]
+    omp = home / ".omp/agent/sessions"
+    if omp.is_dir():
+        files += [(p, False) for p in omp.glob("*/*.jsonl")]
+    return files
+
+
+def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
+    st = load_state(home)
+    cache = st["usage"].setdefault("files", {})
+    cutoff = time.time() - since_days * 86400
+    counts: dict[str, int] = {}
+    per_repo: dict[str, dict[str, int]] = {}
+    skipped_files = 0
+    skipped_lines = 0
+    for path, dsh in _session_files(home):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if stat.st_mtime < cutoff:
+            continue
+        key = str(path)
+        entry = cache.get(key)
+        if entry and entry.get("size") == stat.st_size and entry.get("mtime") == int(stat.st_mtime):
+            cwd, c = entry.get("cwd"), entry.get("counts", {})
+        else:
+            lines = _transcript_lines(path)
+            if lines is None:
+                skipped_files += 1
+                continue
+            cwd, c, sk = _skill_calls_from_lines(lines, dsh)
+            skipped_lines += sk
+            cache[key] = {"size": stat.st_size, "mtime": int(stat.st_mtime),
+                          "cwd": cwd, "counts": c}
+        for k, v in c.items():
+            counts[k] = counts.get(k, 0) + v
+            if cwd:
+                per_repo.setdefault(cwd, {})
+                per_repo[cwd][k] = per_repo[cwd].get(k, 0) + v
+    # Drop cache entries outside the window so the state file stays small.
+    st["usage"]["files"] = {k: v for k, v in cache.items()
+                            if v.get("mtime", 0) >= cutoff}
+    st["usage"].update({"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
+                        "scannedAt": int(time.time())})
+    save_state(home, st)
+    result = {"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
+              "skippedFiles": skipped_files, "skippedLines": skipped_lines,
+              "note": "counts only skills invoked through the skill tool, not skills loaded from the catalog"}
+    if repo:
+        result["repo"] = str(repo)
+        result["counts"] = per_repo.get(str(repo), {})
+    return result
+
+
+# ---------------------------------------------------------------- tui
+
+def tui(home: Path, repo: Path, profile: str | None) -> None:
+    binary = Path(os.environ.get("SKILL_MGR_BIN", Path.home() / ".local/bin/skill-mgr"))
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise SystemExit(f"skill-mgr binary not found at {binary}; build it first")
+    env = {"SKILL_MANAGER_ENGINE": str(Path(__file__).resolve()), "HOME": str(home)}
+    args = [str(binary), "--repo", str(repo)]
+    if profile:
+        args += ["--profile", profile]
+    os.execve(str(binary), args, {**os.environ, **env})
+
+
+# ---------------------------------------------------------------- cli
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="skill_manager")
+    ap.add_argument("--home", default=str(Path.home()))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sc = sub.add_parser("scan")
+    sc.add_argument("--json", action="store_true")
+    sc.add_argument("--managed", action="store_true")
+    for c in ("attach", "detach"):
+        p = sub.add_parser(c)
+        p.add_argument("name")
+        p.add_argument("repo", nargs="?", default=".")
+    g = sub.add_parser("global")
+    g.add_argument("name")
+    g.add_argument("state", choices=["on", "off"])
+    for c in ("archive", "restore"):
+        sub.add_parser(c).add_argument("name")
+    sub.add_parser("audit")
+    sub.add_parser("state").add_argument("--json", action="store_true", dest="json")
+
+    w = sub.add_parser("whitelist")
+    w.add_argument("action", choices=["list", "add", "remove"])
+    w.add_argument("kind", nargs="?", choices=["skill", "mcp"])
+    w.add_argument("name", nargs="?")
+    w.add_argument("--json", action="store_true", dest="json")
+
+    p = sub.add_parser("profiles")
+    p.add_argument("--json", action="store_true", dest="json")
+    p = sub.add_parser("profile")
+    p.add_argument("name")
+    p.add_argument("--repo", default=None)
+    p.add_argument("--no-global", action="store_true")
+    p.add_argument("--json", action="store_true", dest="json")
+
+    u = sub.add_parser("usage")
+    u.add_argument("--since", type=int, default=30)
+    u.add_argument("--repo", default=None)
+    u.add_argument("--json", action="store_true", dest="json")
+
+    m = sub.add_parser("mcp")
+    m.add_argument("action", choices=["list", "on", "off", "measure"])
+    m.add_argument("name", nargs="?")
+    m.add_argument("--json", action="store_true", dest="json")
+
+    t = sub.add_parser("tui")
+    t.add_argument("--repo", default=".")
+    t.add_argument("--profile", default=None)
+
+    a = ap.parse_args(argv)
+    home = Path(a.home)
+
+    if a.cmd == "scan":
+        rows = scan(home)
+        if a.managed:
+            rows = [r for r in rows if r["managed"]]
+        if a.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                print(f"{r['status']:<12} {r['name']:<32} {r['bytes']:>7}B")
+    elif a.cmd == "attach":
+        print("\n".join(attach(home, a.name, Path(a.repo).resolve())))
+    elif a.cmd == "detach":
+        print("\n".join(detach(home, a.name, Path(a.repo).resolve())))
+    elif a.cmd == "global":
+        print("\n".join(set_global(home, a.name, a.state == "on")))
+    elif a.cmd == "archive":
+        print(archive(home, a.name))
+    elif a.cmd == "restore":
+        print(restore(home, a.name))
+    elif a.cmd == "audit":
+        bad = audit(home)
+        print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "state":
+        st = load_state(home)
+        print(json.dumps(st, indent=2) if a.json else
+              f"active profile: {st['profiles'].get('active')}\n"
+              f"repos: {len(st['profiles'].get('perRepo', {}))}\n"
+              f"global: {', '.join(st.get('global', [])) or '-'}\n"
+              f"whitelist skills: {', '.join(st['whitelist']['skills']) or '-'}\n"
+              f"whitelist mcp: {', '.join(st['whitelist']['mcp']) or '-'}")
+    elif a.cmd == "whitelist":
+        if a.action == "list":
+            wl = load_state(home)["whitelist"]
+            if a.json:
+                print(json.dumps(wl, indent=2))
+            else:
+                print("skills: " + (", ".join(wl["skills"]) or "-"))
+                print("mcp:    " + (", ".join(wl["mcp"]) or "-"))
+        else:
+            if not a.kind or not a.name:
+                raise SystemExit("whitelist add|remove needs a kind (skill|mcp) and a name")
+            kind = "skills" if a.kind == "skill" else "mcp"
+            fn = wl_add if a.action == "add" else wl_remove
+            print("\n".join(fn(home, kind, a.name)))
+    elif a.cmd == "profiles":
+        names = list_profiles(home)
+        if a.json:
+            print(json.dumps({n: load_profile(home, n) for n in names}, indent=2))
+        else:
+            st = load_state(home)
+            for n in names:
+                prof = load_profile(home, n)
+                mark = "*" if st["profiles"].get("active") == n else " "
+                print(f"{mark} {n:<12} global={len(prof['global']):>2} project={len(prof['project']):>2} mcp={len(prof['mcp'])}  {prof.get('description', '')}")
+    elif a.cmd == "profile":
+        repo = Path(a.repo).resolve() if a.repo else None
+        done = profile_apply(home, a.name, repo, not a.no_global)
+        print(json.dumps({"profile": a.name, "repo": str(repo) if repo else None,
+                          "actions": done}, indent=2) if a.json else "\n".join(done))
+    elif a.cmd == "usage":
+        repo = Path(a.repo).resolve() if a.repo else None
+        res = usage_scan(home, a.since, repo)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"window {res['window']} | {res['note']}")
+            for k, v in sorted(res["counts"].items(), key=lambda x: -x[1]):
+                print(f"  {v:>4} {k}")
+            if not res["counts"]:
+                print("  (no skill calls found)")
+    elif a.cmd == "mcp":
+        if a.action == "measure":
+            res = mcp_measure(home)
+            print(json.dumps(res, indent=2) if a.json else
+                  "\n".join(f"  {n:<28} tools={v['tools']:<3} {v['tokens']:,} tok"
+                             for n, v in sorted(res["servers"].items(), key=lambda kv: -kv[1]["tokens"])))
+            return 0
+        if a.action == "list":
+            rows = mcp_rows(home)
+            if a.json:
+                print(json.dumps(rows, indent=2))
+            else:
+                for r in rows:
+                    tok = f"{r['tokens']:,} tok" if r.get("tokens") else "-"
+                    tools = r.get("tools") if r.get("tools") is not None else "?"
+                    print(f"  {'on ' if r['enabled'] else 'off'} {r['name']:<28} tools={tools:<3} {tok}")
+        else:
+            if not a.name:
+                raise SystemExit("mcp on|off needs a server name")
+            print("\n".join(mcp_toggle(home, a.name, a.action == "on")))
+    elif a.cmd == "tui":
+        tui(home, Path(a.repo).resolve(), a.profile)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

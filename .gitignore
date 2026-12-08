@@ -1,0 +1,8 @@
+/skill-mgr
+/skillmgr
+.gocache/
+.gopath/
+.dsh-created-plugins/
+__pycache__/
+*.pyc
+.DS_Store
