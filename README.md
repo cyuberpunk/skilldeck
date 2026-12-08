@@ -1,6 +1,6 @@
 <div align="center">
 
-# skill-mgr
+# skilldeck
 
 **A fast 3-pane terminal manager for AI coding-agent skills, profiles, MCP servers, and session telemetry.**
 
@@ -15,19 +15,19 @@
 
 <br/>
 
-<img src="docs/shots/skills.png" alt="skill-mgr 3-pane workspace" width="900"/>
+<img src="docs/shots/skills.png" alt="skilldeck 3-pane workspace" width="900"/>
 
 </div>
 
 ---
 
-## Why skill-mgr exists
+## Why skilldeck exists
 
 Every coding agent loads its global skill catalog and connected MCP tool schemas into the system prompt on **every single turn**. When you collect 30+ skills and 5+ MCP servers across DSH, Claude Code, OpenCode, OMP, Pi, and Codex, your prompt balloons before you even type a message.
 
 Worse, storing your canonical skill library directly inside `~/.agents/skills` means agents that scan `~/.agents/skills` as a global root load **everything**, making "global off" a no-op.
 
-**skill-mgr** fixes this with two simple ideas:
+**skilldeck** fixes this with two simple ideas:
 
 1. **Keep the library out of load paths:** Canonical skills live in `~/.agents/library/skills`. Nothing loads that folder automatically.
 2. **Manage active sets via symlinks and profiles:** Switch between `coding`, `design`, `writing`, `ops`, or custom profiles from any directory, pin must-have skills/MCPs to an **always-on whitelist**, and inspect real invocation counts from your session transcripts.
@@ -101,13 +101,13 @@ Project targets only create `.agents/skills` and `.claude/skills` by default; th
 ### Build and install
 
 ```bash
-git clone <your-repo-url> skill-manager
-cd skill-manager
+git clone <your-repo-url> skilldeck
+cd skilldeck
 make test
 make install
 ```
 
-`make install` puts the TUI binary at `~/.local/bin/skill-mgr` and the engine at `~/.agents/library/skills/skill-manager-engine/skill_manager.py`. Make sure `~/.local/bin` is in your `PATH`.
+`make install` puts the TUI binary at `~/.local/bin/skilldeck` and the engine at `~/.agents/library/skills/skill-manager-engine/skill_manager.py`. Make sure `~/.local/bin` is in your `PATH`.
 
 ---
 
@@ -115,18 +115,18 @@ make install
 
 ### Interactive TUI
 
-Run `skill-mgr` from any repository (or any folder):
+Run `skilldeck` from any repository (or any folder):
 
 ```bash
 # Open the TUI for the current directory
-skill-mgr
+skilldeck
 
 # Target a specific repository
-skill-mgr --repo ~/project/my-app
+skilldeck --repo ~/project/my-app
 
 # Apply a profile first, then open the TUI (exits cleanly with code 0 when piped / no TTY)
-skill-mgr --profile coding
-skill-mgr --profile design --repo ~/project/landing-page
+skilldeck --profile coding
+skilldeck --profile design --repo ~/project/landing-page
 ```
 
 ### Keyboard navigation
@@ -151,14 +151,14 @@ Great for shell scripts, status bars, and AI agents:
 
 ```bash
 # Print any view without a TTY (add --color to keep truecolor ANSI)
-skill-mgr --print skills
-skill-mgr --print mcp --color
+skilldeck --print skills
+skilldeck --print mcp --color
 
 # Machine-readable JSON
-skill-mgr --json --print skills
-skill-mgr --json --print profiles
-skill-mgr --json --print mcp
-skill-mgr --json --print usage
+skilldeck --json --print skills
+skilldeck --json --print profiles
+skilldeck --json --print mcp
+skilldeck --json --print usage
 ```
 
 ### Direct engine commands
@@ -221,19 +221,19 @@ Profiles live in `~/.agents/skill-profiles/<name>.json`:
 Put this in a repo's `.envrc`:
 
 ```bash
-skill-mgr --profile coding --repo "$PWD" >/dev/null
+skilldeck --profile coding --repo "$PWD" >/dev/null
 ```
 
-Because `skill-mgr --profile` detects non-TTY stdout and exits cleanly with status 0, entering the folder updates your skill set silently.
+Because `skilldeck --profile` detects non-TTY stdout and exits cleanly with status 0, entering the folder updates your skill set silently.
 
 ### 2. Shell aliases for instant context switching
 
 ```bash
-alias sm="skill-mgr"
-alias sm-code="skill-mgr --profile coding"
-alias sm-design="skill-mgr --profile design"
-alias sm-write="skill-mgr --profile writing"
-alias sm-cost="skill-mgr --print mcp"
+alias sd="skilldeck"
+alias sd-code="skilldeck --profile coding"
+alias sd-design="skilldeck --profile design"
+alias sd-write="skilldeck --profile writing"
+alias sd-cost="skilldeck --print mcp"
 ```
 
 ### 3. Find dead weight you never actually invoke
@@ -260,7 +260,7 @@ This parses `ToolArgsMap` and `ToolOutputMap` from your newest DSH session trans
 
 ```bash
 python3 engine/skill_manager.py --home /tmp/fake-home scan
-SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skill-mgr --repo /tmp/fake-repo
+SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skilldeck --repo /tmp/fake-repo
 ```
 
 ---
@@ -276,7 +276,7 @@ SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skill-mgr --repo /tmp/fake-r
 ~/.dsh/storages/mcp_manager.json      # DSH MCP server enable flags (0600)
 
 repo/
-├── cmd/skill-mgr/
+├── cmd/skilldeck/
 │   ├── main.go                       # Bubble Tea state, keybindings, subprocess bridge
 │   ├── ui.go                         # Palette, rounded capsule pills, panel chrome, meters
 │   ├── view.go                       # 3-pane layout, sidebar, inspector, overview, tables
@@ -301,10 +301,10 @@ make test
 make build
 
 # 3. Preview any TUI view immediately in your terminal
-./skill-mgr --repo . --print skills --color
+./skilldeck --repo . --print skills --color
 
 # 4. Run tests against a specific Go test case
-GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./cmd/skill-mgr -run TestWideLayout
+GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./cmd/skilldeck -run TestWideLayout
 ```
 
 ### Security model

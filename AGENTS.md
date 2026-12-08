@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Panduan untuk agent yang mengerjakan proyek skill-mcp-manager. Rencana dan status ada di `PLAN.md`.
+Panduan untuk agent yang mengerjakan proyek skilldeck. Rencana dan status ada di `PLAN.md`.
 
 ## Ruang lingkup
 

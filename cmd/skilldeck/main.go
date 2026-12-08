@@ -1,4 +1,4 @@
-// skill-mgr: Bubble Tea front end over the Python engine.
+// skilldeck: Bubble Tea front end over the Python engine.
 // The engine owns every state change; this program only reads and dispatches.
 package main
 
@@ -515,7 +515,7 @@ func main() {
 		home, _ := os.UserHomeDir()
 		candidates := []string{
 			filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
-			filepath.Join(home, ".local/share/skill-mgr/skill_manager.py"),
+			filepath.Join(home, ".local/share/skilldeck/skill_manager.py"),
 		}
 		if exe, err := os.Executable(); err == nil {
 			dir := filepath.Dir(exe)

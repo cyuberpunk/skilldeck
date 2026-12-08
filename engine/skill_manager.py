@@ -622,9 +622,9 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
 # ---------------------------------------------------------------- tui
 
 def tui(home: Path, repo: Path, profile: str | None) -> None:
-    binary = Path(os.environ.get("SKILL_MGR_BIN", Path.home() / ".local/bin/skill-mgr"))
+    binary = Path(os.environ.get("SKILLDECK_BIN") or os.environ.get("SKILL_MGR_BIN") or (Path.home() / ".local/bin/skilldeck"))
     if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise SystemExit(f"skill-mgr binary not found at {binary}; build it first")
+        raise SystemExit(f"skilldeck binary not found at {binary}; build it first")
     env = {"SKILL_MANAGER_ENGINE": str(Path(__file__).resolve()), "HOME": str(home)}
     args = [str(binary), "--repo", str(repo)]
     if profile:

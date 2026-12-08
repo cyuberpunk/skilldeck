@@ -1,4 +1,4 @@
-# skill-mcp-manager
+# skilldeck
 
 Satu binary Go untuk mengatur profil skill dan server MCP, dipanggil dari path mana pun.
 
@@ -16,7 +16,7 @@ Perbaikan: library dipindah ke `~/.agents/library/skills`, yang bukan load path.
 ~/.agents/library/skills/<name>        library, tidak dimuat DSH
 ~/.agents/skill-profiles/<name>.json   definisi profil
 ~/.agents/skill-state.json             profil aktif, per repo, cache usage dan MCP
-~/project/skill-manager/cmd/skill-mgr  TUI Go (bubbletea + lipgloss)
+~/project/skill-manager/cmd/skilldeck  TUI Go (bubbletea + lipgloss)
 ~/.agents/library/skills/skill-manager-engine/skill_manager.py   engine, satu-satunya penulis
 ```
 
@@ -25,10 +25,10 @@ TUI tidak menyimpan state. Semua mutasi lewat engine Python via subprocess.
 ## Perintah
 
 ```sh
-skill-mgr                                   # TUI untuk repo saat ini
-skill-mgr --profile coding --repo /path     # terapkan profil, lalu buka TUI
-skill-mgr --print skills|profiles|mcp|usage # teks, tanpa TTY
-skill-mgr --json --print skills             # untuk agent dan skrip
+skilldeck                                   # TUI untuk repo saat ini
+skilldeck --profile coding --repo /path     # terapkan profil, lalu buka TUI
+skilldeck --print skills|profiles|mcp|usage # teks, tanpa TTY
+skilldeck --json --print skills             # untuk agent dan skrip
 ```
 
 Engine: `scan [--managed]`, `global`, `attach`, `detach`, `profiles`, `profile`, `state`, `mcp list|on|off|measure`, `usage`, `archive`, `restore`, `audit`.
@@ -53,7 +53,7 @@ Di TUI, `!` pada baris skill atau MCP menambah atau menghapus. Baris bertanda `a
 
 ## Keputusan
 
-- Binary baru `skill-mgr`; `skillmgr` lama (untuk OMP) tidak ditimpa.
+- Binary baru `skilldeck`; `skillmgr` lama (untuk OMP) tidak ditimpa.
 - Skill dari katalog agen lain disalin ke library, bukan di-symlink, supaya menghapus katalog asal tidak memutus library.
 - Toggle MCP menulis `~/.dsh/storages/mcp_manager.json`; berlaku setelah restart DSH. Route HTTP `/api/mcp-manager` menolak tanpa auth, jadi tidak dipakai.
 - Biaya token MCP diukur dari system message transkrip terbaru (`mcp measure`), bukan ditebak.
@@ -62,8 +62,8 @@ Di TUI, `!` pada baris skill atau MCP menambah atau menghapus. Baris bertanda `a
 ## Status
 
 1. Engine dengan library baru, profil, state, MCP, usage: selesai. `python3 test_skill_manager.py` lulus.
-2. TUI Go dengan panel skills, profiles, mcp, usage, help: selesai. `go test ./cmd/skill-mgr/` 9 tes lulus.
-3. Build dan install ke `~/.local/bin/skill-mgr`: selesai.
+2. TUI Go dengan panel skills, profiles, mcp, usage, help: selesai. `go test ./cmd/skilldeck/` 9 tes lulus.
+3. Build dan install ke `~/.local/bin/skilldeck`: selesai.
 4. Verifikasi TUI di terminal nyata: dirender lewat pty, tombol `p` dan `m` terbukti mengganti panel. Belum dicoba tangan untuk navigasi penuh dan tema terang.
 5. Migrasi library dan pemangkasan katalog: selesai, katalog DSH turun dari 40 ke 16 skill.
 6. Non-interaktif: `--profile` tanpa TTY keluar bersih dengan kode 0 setelah menerapkan profil.

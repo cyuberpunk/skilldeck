@@ -88,7 +88,7 @@ func (m model) dashboard() string {
 
 func (m model) header(w int) string {
 	var left []string
-	left = append(left, pill("skill-mgr", cCanvas, cAccent))
+	left = append(left, pill("skilldeck", cCanvas, cAccent))
 	if m.activeProfile != "" {
 		left = append(left, softPill("◆ "+m.activeProfile, cViolet, cViolBg))
 	}

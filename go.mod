@@ -1,4 +1,4 @@
-module omptui
+module skilldeck
 
 go 1.24.2
 
