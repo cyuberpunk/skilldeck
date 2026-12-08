@@ -36,8 +36,7 @@ archives:
     files:
       - LICENSE
       - README.md
-      - src: engine/skill_manager.py
-        dst: libexec
+      - engine/skill_manager.py
 
 checksum:
   name_template: checksums.txt
@@ -74,6 +73,6 @@ brews:
         type: optional
     install: |
       bin.install "skilldeck"
-      libexec.install "libexec/skill_manager.py"
+      libexec.install "engine/skill_manager.py"
     test: |
       assert_match version.to_s, shell_output("#{bin}/skilldeck --version")
