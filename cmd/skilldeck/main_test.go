@@ -941,3 +941,36 @@ func TestScopeFilterTitleShowsAttachedTotal(t *testing.T) {
 		t.Fatalf("title should explain the filter, got:\n%s", out[:400])
 	}
 }
+
+func TestAgentTagNamesServingAgents(t *testing.T) {
+	agents := []AgentRow{
+		{Name: "Claude Code", ProjectPath: ".claude/skills"},
+		{Name: "Devin for Terminal", ProjectPath: ".devin/skills"},
+		{Name: "Amp", ProjectPath: ".agents/skills"},
+		{Name: "Cline", ProjectPath: ".agents/skills"},
+	}
+	if got := agentTag(agents, ".claude/skills"); got != "(Claude)" {
+		t.Fatalf("single agent tag = %q", got)
+	}
+	if got := agentTag(agents, ".agents/skills"); got != "(Amp, Cline)" {
+		t.Fatalf("shared root tag = %q", got)
+	}
+	if got := agentTag(agents, ".grok/skills"); got != "" {
+		t.Fatalf("unknown root should stay untagged, got %q", got)
+	}
+}
+
+func TestConnectRootsNameTheirAgents(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.overview = overviewConnect
+	m.agents = AgentList{Agents: []AgentRow{
+		{Name: "Claude Code", ProjectPath: ".claude/skills"},
+		{Name: "Devin for Terminal", ProjectPath: ".devin/skills"},
+	}}
+	m.skills = []Skill{{Name: "a", Scope: "project", Project: []string{".claude/skills"}}}
+	body := m.overviewBody(40, 24)
+	if !strings.Contains(body, "(Claude)") {
+		t.Fatalf("root should name Claude Code, body:\n%s", body)
+	}
+}

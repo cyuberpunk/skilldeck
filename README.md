@@ -594,6 +594,27 @@ links it.
 
 Widen or narrow the column with `]` and `[`. The default is a little wider than a
 quarter of the terminal, and the width clamps between 24 and 46 columns.
+### Why one skill appears in several roots
+
+Each agent reads its own project root. That is the point of the layout:
+
+- `.claude/skills` is read by Claude Code only.
+- `.devin/skills` is read by Devin for Terminal only.
+- `.grok/skills` is read by Grok Build only.
+- `.agents/skills` is the shared root that thirteen agents read, including Amp, Cline, Codex, Cursor, Gemini CLI, and Copilot.
+
+So a skill attached to a repository can appear four times because four agents were attached, not because skilldeck counted it four times. The connect overview labels each root with the agents it serves:
+
+```
+ATTACHED HERE 6 · 2 also global · 15 links
+◉ .agents/skills  (5 agents)
+◉ .claude/skills  (Claude)
+◉ .devin/skills   (Devin)
+◉ .grok/skills    (Grok)
+```
+
+`ATTACHED HERE` counts unique skills, `links` counts the symlinks. The shipped installers use symlinks here too, so `.devin/skills/foo` and `.grok/skills/foo` point back at `.agents/skills/foo` rather than duplicating the files.
+
 ### Which agents are installed
 
 Press 7 for Agents. Only agents detected on this machine appear, so the page never lists a provider you do not run.

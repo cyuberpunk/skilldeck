@@ -626,7 +626,12 @@ func (m model) overviewConnect(w, innerH int) string {
 		if shown >= budget {
 			break
 		}
-		b.WriteString(lipgloss.NewStyle().Foreground(cTeal).Render("◉ "+truncate(root, max(w-4, 8))) + "\n")
+		tag := agentTag(m.agents.Agents, root)
+		head := "◉ " + root
+		if tag != "" {
+			head += "  " + tag
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(cTeal).Render(truncate(head, w+8)) + "\n")
 		shown++
 		for i, name := range names {
 			if shown >= budget {
@@ -1363,6 +1368,29 @@ func (m model) sessionBody(contentW, innerH int) string {
 		}
 	}
 	return b.String()
+}
+
+// agentTag names the agents that read a project root. One root can serve a dozen
+// agents (.agents/skills) or exactly one (.claude/skills), and that is the thing
+// the tree cannot show on its own.
+func agentTag(agents []AgentRow, root string) string {
+	var names []string
+	for _, a := range agents {
+		if a.ProjectPath == root {
+			names = append(names, a.Name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) <= 3 {
+		short := make([]string, 0, len(names))
+		for _, n := range names {
+			short = append(short, strings.Fields(n)[0])
+		}
+		return "(" + strings.Join(short, ", ") + ")"
+	}
+	return fmt.Sprintf("(%d agents)", len(names))
 }
 
 // twoColumns places two blocks side by side, each padded to width. Missing lines
