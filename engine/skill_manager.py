@@ -429,7 +429,8 @@ def repair(home: Path) -> list[str]:
     lib = library_root(home)
     old_lib = home / ".agents/skills"
     done = []
-    for t in global_targets(home) + PROJECT_TARGETS:
+    # .agents/skills appears in both lists; report each root once.
+    for t in dict.fromkeys(global_targets(home) + PROJECT_TARGETS):
         d = home / t
         if not d.is_dir():
             continue
