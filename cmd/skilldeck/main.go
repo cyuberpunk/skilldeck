@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -166,6 +167,8 @@ type model struct {
 	agents    AgentList
 	scope     string // "", "global", "project", "both", "off" */
 	group     groupMode
+	overview  overviewMode
+	railW     int // 0 means default; ] and [ adjust it
 	collapsed map[string]bool
 	vcursor   int
 
@@ -457,6 +460,21 @@ func (g groupMode) String() string {
 	return "flat"
 }
 
+// overviewMode picks what the right panel shows.
+type overviewMode int
+
+const (
+	overviewBudget  overviewMode = iota // prompt cost and activity
+	overviewConnect                     // MCP servers plus this repo's skills
+)
+
+func (o overviewMode) String() string {
+	if o == overviewConnect {
+		return "connect"
+	}
+	return "budget"
+}
+
 // treeRow is either a collection header or a skill. The list renders these in order.
 type treeRow struct {
 	group     string
@@ -706,6 +724,20 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "f":
 		m.cycleScope()
 		return m, nil
+	case "o":
+		if m.v == vAgents {
+			// The Agents panel uses o to open the config directory.
+			break
+		}
+		m.overview = (m.overview + 1) % 2
+		m.msg = "overview: " + m.overview.String()
+		return m, nil
+	case "]":
+		m.railW = min(max(m.widthOfRail()+2, 24), 46)
+		return m, nil
+	case "[":
+		m.railW = min(max(m.widthOfRail()-2, 24), 46)
+		return m, nil
 	case "t":
 		m.group = (m.group + 1) % 3
 		m.cursor = 0
@@ -949,6 +981,16 @@ func firstLine(s string) string {
 	return s
 }
 
+// widthOfRail returns the overview column width, honouring ] and [.
+func (m model) widthOfRail() int {
+	if m.railW > 0 {
+		return m.railW
+	}
+	// A little wider than a quarter of the screen: the connect view needs room for
+	// skill names under a root.
+	return min(38, max(30, m.width/4+6))
+}
+
 // size fills in a usable default before the first WindowSizeMsg, so the view
 // renders even on a pipe or a pty that never reports a size.
 func (m model) size() (int, int) {
@@ -1011,6 +1053,8 @@ func main() {
 	profile := ""
 	scopeFlag := ""
 	groupFlag := groupScope
+	overviewFlag := overviewBudget
+	railFlag := 0
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -1043,6 +1087,22 @@ func main() {
 			}
 		case "--flat":
 			groupFlag = groupFlat
+		case "--overview":
+			if i+1 < len(args) {
+				if args[i+1] == "connect" {
+					overviewFlag = overviewConnect
+				} else {
+					overviewFlag = overviewBudget
+				}
+				i++
+			}
+		case "--rail-width":
+			if i+1 < len(args) {
+				if n, err := strconv.Atoi(args[i+1]); err == nil {
+					railFlag = n
+				}
+				i++
+			}
 		case "--tree":
 			groupFlag = groupScope
 		case "--group":
@@ -1096,6 +1156,8 @@ func main() {
 		m.scope = scopeFlag
 	}
 	m.group = groupFlag
+	m.overview = overviewFlag
+	m.railW = railFlag
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {

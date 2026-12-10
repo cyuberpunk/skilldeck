@@ -43,7 +43,7 @@ func (m model) dashboard() string {
 		// workspace | skills | overview, with the inspector under the right side.
 		navW := 22
 		areaW := w - navW - 1 // right of the rail, one gutter
-		overW := min(30, max(24, w/4))
+		overW := m.widthOfRail()
 		mainW := max(areaW-overW-1, 30)
 
 		mainCW := max(mainW-4, 16)
@@ -54,7 +54,7 @@ func (m model) dashboard() string {
 		navBox := panel("workspace", "", "", m.navSidebar(max(navW-4, 10), max(navInnerH, 6)),
 			navW, boxH+inspH, m.focus == fNav)
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, m.focus == fMain)
-		overBox := panel("overview", "", "", m.overview(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
+		overBox := panel("overview", "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
 		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
 		inspBox := panel("inspector", "", "", m.inspector(max(areaW-4, 16), max(inspH-2, 3)),
 			areaW, inspH, false)
@@ -63,14 +63,14 @@ func (m model) dashboard() string {
 
 	case w >= 84:
 		// No rail: list beside overview on top, inspector below.
-		overW := min(30, max(24, w/4))
+		overW := m.widthOfRail()
 		mainW := max(w-overW-1, 30)
 
 		mainCW := max(mainW-4, 16)
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, true)
-		overBox := panel("overview", "", "", m.overview(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
+		overBox := panel("overview", "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
 		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
 		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, false)
 		middle = top + "\n" + inspBox
@@ -537,7 +537,95 @@ func (m model) inspector(w, innerH int) string {
 }
 
 // overview renders the bottom-right telemetry card: prompt budget, MCP load, and sparkline.
-func (m model) overview(w, innerH int) string {
+func (m model) overviewBody(w, innerH int) string {
+	if m.overview == overviewConnect {
+		return m.overviewConnect(w, innerH)
+	}
+	return m.overviewBudget(w, innerH)
+}
+
+// overviewConnect answers "what is wired into this repo": the MCP servers that
+// answered a toggle, and the skills linked into this repository, grouped by the
+// root they live in. Library-only skills stay out, since they cost nothing here.
+func (m model) overviewConnect(w, innerH int) string {
+	rule := stRule.Render(strings.Repeat("─", max(w, 8)))
+
+	var b strings.Builder
+	on := 0
+	for _, r := range m.mcp {
+		if r.Enabled {
+			on++
+		}
+	}
+	b.WriteString(stMuted.Render("MCP CONNECTED ") + stValue.Render(fmt.Sprint(on)) + "\n")
+	for _, r := range m.mcp {
+		if !r.Enabled {
+			continue
+		}
+		tools := ""
+		if r.Tools != nil {
+			tools = fmt.Sprintf("%d tools", *r.Tools)
+		}
+		tag := lipgloss.NewStyle().Foreground(cMint).Render("● ")
+		b.WriteString(tag + stSub.Render(truncate(r.Name, max(w-12, 6))) +
+			" " + stMuted.Render(truncate(tools, 9)) + "\n")
+	}
+	if on == 0 {
+		b.WriteString(stMuted.Render("none enabled") + "\n")
+	}
+	b.WriteString(stMuted.Render(truncate("config ~/.dsh/storages/mcp_manager.json", w)) + "\n")
+
+	// Skills linked into this repository only, grouped by project root.
+	byRoot := map[string][]string{}
+	var roots []string
+	for _, s := range m.skills {
+		for _, root := range s.Project {
+			if _, seen := byRoot[root]; !seen {
+				roots = append(roots, root)
+			}
+			byRoot[root] = append(byRoot[root], s.Name)
+		}
+	}
+	sort.Strings(roots)
+
+	size := 0
+	for _, names := range byRoot {
+		size += len(names)
+	}
+	b.WriteString("\n" + rule + "\n")
+	b.WriteString(stMuted.Render("PROJECT SKILLS ") + stValue.Render(fmt.Sprint(size)) + "\n")
+	if len(roots) == 0 {
+		b.WriteString(stMuted.Render("nothing attached to this repo") + "\n")
+		b.WriteString(stMuted.Render("press a on a skill to attach") + "\n")
+		return b.String()
+	}
+	budget := max(innerH-8, 2)
+	shown := 0
+	for _, root := range roots {
+		names := byRoot[root]
+		sort.Strings(names)
+		if shown >= budget {
+			break
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(cTeal).Render("◉ "+truncate(root, max(w-4, 8))) + "\n")
+		shown++
+		for i, name := range names {
+			if shown >= budget {
+				b.WriteString(stMuted.Render(fmt.Sprintf("  +%d more", len(names)-i)) + "\n")
+				break
+			}
+			conn := "├─ "
+			if i == len(names)-1 {
+				conn = "╰─ "
+			}
+			b.WriteString(stRule.Render(conn) + stSub.Render(truncate(name, max(w-5, 6))) + "\n")
+			shown++
+		}
+	}
+	return b.String()
+}
+
+func (m model) overviewBudget(w, innerH int) string {
 	barW := max(min(w-1, 24), 10)
 	rule := stRule.Render(strings.Repeat("─", max(w, 8)))
 
@@ -639,7 +727,7 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		head = "scope " + m.scope + " · " + head
 	}
 	return "skills", head, br, body,
-		"enter fold   t flat/group   space toggle   ! pin   a attach   d detach   f scope   / filter   q quit"
+		"enter fold   t group   o panel   ]/[ width   space toggle   a attach   d detach   f scope   q quit"
 }
 
 func (m model) skillBody(contentW, innerH int) (string, string) {
@@ -1077,6 +1165,8 @@ func (m model) helpBody(contentW int) string {
 			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
 			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
 			{"t", "cycle grouping: scope, collection, flat"},
+			{"o", "switch the overview panel: budget, connect"},
+			{"] / [", "widen or narrow the overview column"},
 			{"enter", "fold or unfold the selected source collection"},
 			{"/", "filter skills by name"},
 			{"esc", "clear filter and return to skills"},
