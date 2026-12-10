@@ -27,6 +27,21 @@ GLOBAL_TARGETS = [".dsh/skills", ".claude/skills", ".config/opencode/skills",
 PROJECT_TARGETS = [".agents/skills", ".claude/skills", ".opencode/skills",
                    ".omp/skills", ".codex/skills", ".pi/skills", ".grok/skills"]
 
+# Which agent reads a given root. The tree view groups skills by these names.
+ROOT_OWNER = {
+    ".dsh/skills": "DSH",
+    ".agents/skills": "DSH",
+    ".claude/skills": "Claude Code",
+    ".config/opencode/skills": "OpenCode",
+    ".opencode/skills": "OpenCode",
+    ".omp/agent/skills": "OMP",
+    ".omp/skills": "OMP",
+    ".pi/agent/skills": "Pi",
+    ".pi/skills": "Pi",
+    ".codex/skills": "Codex",
+    ".grok/skills": "Grok",
+}
+
 
 import re
 
@@ -195,6 +210,9 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
             scope = "orphan"
         r["scope"] = scope
         r["loaded"] = scope in ("global", "project", "both")
+        # Owners drive the tree view: one entry per agent that reads this skill.
+        owners = {ROOT_OWNER.get(t, t) for t in r["global"] + r["project"]}
+        r["owners"] = sorted(owners)
         r["whitelisted"] = name in whitelist
         owned_link = False
         # realpath both sides: on macOS /var resolves to /private/var, so a raw

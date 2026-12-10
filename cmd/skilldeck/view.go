@@ -21,11 +21,15 @@ func (m model) dashboard() string {
 	}
 
 	header := fillCanvas(m.header(w), w)
-	tabs := fillCanvas(m.tabBar(w), w)
-
-	// Three lines of chrome: header, tabs, footer. The rest is one gap line plus
-	// the list band and the inspector band.
-	chrome := 3
+	// The rail already lists every view, so the tab strip only appears when the
+	// rail is hidden for lack of width.
+	showTabs := w < 104
+	tabs := ""
+	chrome := 2
+	if showTabs {
+		tabs = fillCanvas(m.tabBar(w), w)
+		chrome = 3
+	}
 	inspH := min(max(h/5, 6), 8)
 	// The right column stacks the list band and the inspector band with no blank
 	// line between them, so their heights must add up exactly.
@@ -81,7 +85,12 @@ func (m model) dashboard() string {
 	}
 
 	footer := fillCanvas(m.footerBar(w, hints), w)
-	return header + "\n" + tabs + "\n" + middle + "\n" + footer
+	lines := []string{header}
+	if showTabs {
+		lines = append(lines, tabs)
+	}
+	lines = append(lines, middle, footer)
+	return strings.Join(lines, "\n")
 }
 
 func (m model) header(w int) string {
@@ -261,11 +270,13 @@ func (m model) inspector(w, innerH int) string {
 	var b strings.Builder
 	switch m.v {
 	case vSkills:
-		rows := m.visible()
-		if len(rows) == 0 || m.cursor >= len(rows) {
+		s, onSkill := m.cursorSkill()
+		if !onSkill {
+			if len(m.skillRows()) > 0 {
+				return stMuted.Render("A group is selected. Press enter to fold it open or closed.")
+			}
 			return stMuted.Render("Select a skill to inspect")
 		}
-		s := rows[m.cursor]
 		fg, bg := scopeColors(s.Scope)
 		badges := pill(scopeLabel(s.Scope), fg, bg)
 		if s.Whitelisted {
@@ -585,11 +596,11 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		head = "scope " + m.scope + " · " + head
 	}
 	return "skills", head, br, body,
-		"f scope   space toggle   ! pin   a attach   d detach   / filter   tab view   1-8 jump   q quit"
+		"enter fold   t flat/group   space toggle   ! pin   a attach   d detach   f scope   / filter   q quit"
 }
 
 func (m model) skillBody(contentW, innerH int) (string, string) {
-	rows := m.visible()
+	rows := m.skillRows()
 	if len(rows) == 0 {
 		return "\n" + stSub.Render("No skills match filter. Press esc to reset."), "0 / 0"
 	}
@@ -604,8 +615,8 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	}
 
 	maxTok := 1
-	for _, s := range rows {
-		if t := catalogCostOf(s); t > maxTok {
+	for _, r := range rows {
+		if t := catalogCostOf(r.skill); t > maxTok {
 			maxTok = t
 		}
 	}
@@ -642,34 +653,56 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 	end := min(offset+limit, len(rows))
 	for i := offset; i < end; i++ {
-		s := rows[i]
-		fg, bg := scopeColors(s.Scope)
+		r := rows[i]
 		selected := i == m.cursor && m.focus == fMain
 		rowBg := cCanvas
 		if selected {
 			rowBg = cRowSel
 		}
-
 		sp := lipgloss.NewStyle().Background(rowBg).Render(" ")
 		cur := lipgloss.NewStyle().Background(rowBg).Render("  ")
 		if selected {
 			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
 		}
 
+		if r.isGroup {
+			// Group header: fold marker, owner name, and how many skills it reads.
+			marker := "▾ "
+			if r.collapsed {
+				marker = "▸ "
+			}
+			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
+			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
+			inner := cur + label.Render(marker+truncate(r.group, max(nameW+1, 8))) +
+				sp + count.Render(fmt.Sprintf("%d", r.count))
+			if selected {
+				b.WriteString(selectedRow(inner, contentW) + "\n")
+			} else {
+				b.WriteString(" " + inner + "\n")
+			}
+			continue
+		}
+
+		s := r.skill
+		fg, bg := scopeColors(s.Scope)
 		pillStr := rowPillFixed(scopeLabel(s.Scope), fg, bg, rowBg, true, badgeW)
 
+		// Skill rows are indented under their group so the tree reads as a tree.
+		indent := ""
+		if m.tree {
+			indent = "  "
+		}
+		nameAvail := max(nameW-len(indent), 8)
 		var nameCell string
-		if s.Whitelisted && nameW >= 18 {
+		if s.Whitelisted && nameAvail >= 18 {
 			pin := rowPill("★ always", cAmber, cAmberBg, rowBg, true)
-			textW := max(nameW-lipgloss.Width(pin)-1, 6)
-			label := padRight(s.Name, textW)
+			textW := max(nameAvail-lipgloss.Width(pin)-1, 6)
 			ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
 			if selected {
 				ns = ns.Bold(true)
 			}
-			nameCell = ns.Render(label) + sp + pin
+			nameCell = ns.Render(indent+padRight(s.Name, textW)) + sp + pin
 		} else {
-			label := padRight(s.Name, nameW)
 			ns := lipgloss.NewStyle().Background(rowBg)
 			switch {
 			case selected:
@@ -679,7 +712,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			default:
 				ns = ns.Foreground(cSubtext)
 			}
-			nameCell = ns.Render(label)
+			nameCell = ns.Render(indent + padRight(s.Name, nameAvail))
 		}
 
 		toks := catalogCostOf(s)
@@ -943,6 +976,8 @@ func (m model) helpBody(contentW int) string {
 			{"tab", "cycle views smoothly (shift+tab reverses)"},
 			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
 			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
+			{"t", "switch between grouped tree and flat list"},
+			{"enter", "fold or unfold the selected owner group"},
 			{"/", "filter skills by name"},
 			{"esc", "clear filter and return to skills"},
 		}},

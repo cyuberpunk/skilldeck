@@ -24,6 +24,7 @@ type Skill struct {
 	Loaded        bool     `json:"loaded"`
 	Global        []string `json:"global"`
 	Project       []string `json:"project"`
+	Owners        []string `json:"owners"`
 	Bytes         int      `json:"bytes"`
 	Whitelisted   bool     `json:"whitelisted"`
 	CatalogTokens int      `json:"catalogTokens,omitempty"`
@@ -153,16 +154,18 @@ type model struct {
 	v      view
 	focus  focusArea
 
-	skills   []Skill
-	profiles []Profile
-	mcp      []MCPRow
-	usage    Usage
-	white    Whitelist
-	preview  SessionPreview
-	versions SkillVersions
-	agents   AgentList
-	scope    string // "", "global", "project", "both", "off" */
-	vcursor  int
+	skills    []Skill
+	profiles  []Profile
+	mcp       []MCPRow
+	usage     Usage
+	white     Whitelist
+	preview   SessionPreview
+	versions  SkillVersions
+	agents    AgentList
+	scope     string // "", "global", "project", "both", "off" */
+	tree      bool
+	collapsed map[string]bool
+	vcursor   int
 
 	cursor int
 	offset int
@@ -433,6 +436,79 @@ func (m *model) visible() []Skill {
 	return kept
 }
 
+// treeRow is either a group header or a skill. The list renders these in order.
+type treeRow struct {
+	group     string
+	isGroup   bool
+	count     int
+	collapsed bool
+	skill     Skill
+}
+
+// skillRows builds the grouped list. Flat mode yields one row per skill. Tree mode
+// makes each owning agent a group header followed by its skills, and a skill
+// linked into several agents appears under each of them.
+func (m model) skillRows() []treeRow {
+	rows := m.visible()
+	if !m.tree {
+		out := make([]treeRow, 0, len(rows))
+		for _, s := range rows {
+			out = append(out, treeRow{skill: s})
+		}
+		return out
+	}
+
+	groups := map[string][]Skill{}
+	var order []string
+	for _, s := range rows {
+		owners := s.Owners
+		if len(owners) == 0 {
+			owners = []string{"not linked"}
+		}
+		for _, o := range owners {
+			if _, seen := groups[o]; !seen {
+				order = append(order, o)
+			}
+			groups[o] = append(groups[o], s)
+		}
+	}
+	sort.Strings(order)
+
+	out := make([]treeRow, 0, len(rows)+len(order))
+	for _, g := range order {
+		out = append(out, treeRow{group: g, isGroup: true, count: len(groups[g]), collapsed: m.collapsed[g]})
+		if m.collapsed[g] {
+			continue
+		}
+		for _, s := range groups[g] {
+			out = append(out, treeRow{skill: s})
+		}
+	}
+	return out
+}
+
+// cursorSkill returns the skill under the cursor and whether the cursor is on one.
+func (m model) cursorSkill() (Skill, bool) {
+	rows := m.skillRows()
+	if m.cursor < 0 || m.cursor >= len(rows) || rows[m.cursor].isGroup {
+		return Skill{}, false
+	}
+	return rows[m.cursor].skill, true
+}
+
+// toggleGroup folds or unfolds the group under the cursor.
+func (m *model) toggleGroup() {
+	rows := m.skillRows()
+	if m.cursor < 0 || m.cursor >= len(rows) || !rows[m.cursor].isGroup {
+		return
+	}
+	if m.collapsed == nil {
+		m.collapsed = map[string]bool{}
+	}
+	g := rows[m.cursor].group
+	m.collapsed[g] = !m.collapsed[g]
+}
+
 // scopeRank orders rows by how much they matter: loading first, stale links last.
 func scopeRank(scope string) int {
 	switch scope {
@@ -601,6 +677,22 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "f":
 		m.cycleScope()
 		return m, nil
+	case "t":
+		m.tree = !m.tree
+		m.cursor = 0
+		m.offset = 0
+		m.msg = ""
+		if m.tree {
+			m.msg = "grouped by owner"
+		} else {
+			m.msg = "flat list"
+		}
+		return m, nil
+	case "enter":
+		if m.v == vSkills {
+			m.toggleGroup()
+			return m, nil
+		}
 	case "h", "left":
 		if m.width >= 116 {
 			m.focus = fNav
@@ -709,11 +801,11 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 
 	switch m.v {
 	case vSkills:
-		rows := m.visible()
-		if len(rows) == 0 || m.cursor >= len(rows) {
+		skill, onSkill := m.cursorSkill()
+		if !onSkill {
 			return m, nil
 		}
-		name, whitelisted := rows[m.cursor].Name, rows[m.cursor].Whitelisted
+		name, whitelisted := skill.Name, skill.Whitelisted
 		switch key {
 		case " ":
 			m.confirm = "global:" + name
@@ -774,6 +866,8 @@ func (m *model) listLen() int {
 		return len(m.versions.Items)
 	case vAgents:
 		return len(m.agents.Agents)
+	case vSkills:
+		return len(m.skillRows())
 	}
 	return len(m.visible())
 }
@@ -892,6 +986,7 @@ func main() {
 	repo := "."
 	profile := ""
 	scopeFlag := ""
+	treeFlag := true
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -922,6 +1017,10 @@ func main() {
 				scopeFlag = args[i+1]
 				i++
 			}
+		case "--flat":
+			treeFlag = false
+		case "--tree":
+			treeFlag = true
 		case "-v", "--version":
 			fmt.Printf("skilldeck %s (%s, %s)\n", version, commit, date)
 			return
@@ -950,7 +1049,7 @@ func main() {
 	ti := textinput.New()
 	ti.Prompt = "/ "
 	ti.Placeholder = "filter"
-	m := model{search: ti, width: 126, height: 40}
+	m := model{search: ti, width: 126, height: 40, tree: true, collapsed: map[string]bool{}}
 	m.load(engine, repo)
 	// The header carries the state, not the engine path; keep the message slot
 	// for the result of the last action.
@@ -960,6 +1059,7 @@ func main() {
 	if scopeFlag != "" {
 		m.scope = scopeFlag
 	}
+	m.tree = treeFlag
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {
