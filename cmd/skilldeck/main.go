@@ -516,6 +516,11 @@ func (m model) skillRows() []treeRow {
 			if g == "" {
 				g = "off"
 			}
+			// "both" is a project skill that also loads globally, so it belongs in
+			// the project section instead of a section of its own.
+			if g == "both" && m.repo != "" {
+				g = "project"
+			}
 		} else {
 			g = s.Owner
 			if g == "" {

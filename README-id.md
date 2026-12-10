@@ -146,28 +146,33 @@ Panel Skills sekarang menampilkan biaya katalog per skill. Baris grup menampilka
 
 Tekan `t` untuk memilih cara pengelompokan.
 
-Pertama, berdasarkan scope. Ini yang paling berguna saat kamu ingin tahu apa yang sedang aktif:
+Pertama, berdasarkan scope. Di dalam repo, skill `both` ikut masuk ke bagian project
+karena dia memang ter-attach di sini:
 
 ```
-◉ both                                             2 skills (233)
-  ├─ find-skills                           ━──────     81
-  ╰─ impeccable                            ━──────    152
-● global                                          51 skills (15.0k)
-  ├─ agent-canvas                          ━──────     42
-○ project                                          4 skills (0.4k)
-· off                                             11 skills (0)
+   /project/franplus/agents,claude,devin,grok/skills
+  ├─ find-skills                    ◉ 2 agents     81
+  ├─ impeccable                     ◉ 4 agents    152
+  ├─ documentation-and-adrs            4 agents    120
+  ╰─ ui-taste                          1 agent      73
+     global                            52 skills (15.3k)
+  ├─ agent-canvas                      1 agent      42
+  ╰─ async-rust                      ↪ 5 agents    104
 ```
 
-Kedua, berdasarkan collection, yaitu repo asal skill tersebut:
+Baca satu baris sebagai satu kalimat: nama, tanda, jumlah folder agent, lalu biayanya.
+Hanya ada dua tanda, dan keduanya di belakang nama supaya nama tetap sejajar:
 
-```
-◉ addyosmani/agent-skills                         12 skills (1.9k)
-  ├─ code-review-and-quality               ━──────    189
-  ╰─ security-and-hardening                ━──────    244
-◉ pstack (Lauren)                                 29 skills (9.1k)
-```
+| Tanda | Arti |
+|---|---|
+| `◉` | skill aktif global dan juga ter-attach ke repo ini |
+| `↪` | entri di foldernya berupa symlink ke library, bukan folder hasil copy |
 
-Ketiga, flat. Semua skill dalam satu daftar, tanpa grup.
+Kolom `AGENTS` menghitung folder agent yang berbeda, bukan jumlah agent yang membaca:
+`.agents/skills` tetap satu folder walau dibaca tiga belas agent. Inspector
+menampilkan setiap folder dengan `↪ link` atau `▣ dir` beserta scope-nya.
+
+Legenda di rail kiri memuat jumlah symlink. Tab strip otomatis sembunyi saat rail tampil.
 
 ## Skill yang dimatikan dan tempatnya
 

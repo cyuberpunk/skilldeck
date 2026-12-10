@@ -540,28 +540,40 @@ The worst state to have is a skill you believe is loading and is not: that is `o
 
 ### Grouping
 
-The list is grouped by scope by default, so the first thing you read is how many
-skills are global, project-only, and idle:
+The list is grouped by scope, and a repository panel puts the project first. Inside
+a repo, `both` folds into the project section, because a skill that is global and
+project is still attached here:
 
 ```
-◉ both                                             2 skills (233)
-  ├─ find-skills                       ━─────────     81
-  ╰─ impeccable                        ━─────────    152
-● global                                          51 skills (15.0k)
-  ├─ agent-canvas                      ━─────────     42
-  ╰─ async-rust                        ━─────────    104
-○ project                                          4 skills (0.4k)
-· off                                             11 skills (0)
+   /project/franplus/agents,claude,devin,grok/skills
+  ├─ find-skills                    ◉ 2 agents     81
+  ├─ impeccable                     ◉ 4 agents    152
+  ├─ documentation-and-adrs            4 agents    120
+  ╰─ ui-taste                          1 agent      73
+     global                            52 skills (15.3k)
+  ├─ agent-canvas                      1 agent      42
+  ╰─ async-rust                      ↪ 5 agents    104
 ```
 
-Press `t` to cycle the grouping: **scope**, then **collection** (the repo a skill
-was installed from, such as `addyosmani/agent-skills` or `pstack (Lauren)`), then
-**flat**. Press `Enter` to fold the group under the cursor. Inside a group the
-scope cell is dropped, because the header already names it.
+Read one row as a sentence: the name, an optional mark, how many agent folders
+carry it, and what it costs. Two marks exist and both sit after the name so the
+names stay aligned:
 
-The tab strip hides itself when the terminal is wide enough for the `workspace`
-rail, since the rail already lists every view. Narrow terminals drop the rail and
-bring the tabs back.
+| Mark | Meaning |
+|---|---|
+| `◉` | the skill is both global and attached to this repository |
+| `↪` | the entry in its root is a symlink into the library, not a copied directory |
+
+`AGENTS` counts distinct agent folders, not agents that read the skill:
+`.agents/skills` is one folder even though thirteen agents read it. The inspector
+lists every folder with `↪ link` or `▣ dir` and whether it is project or global.
+
+The left rail carries the legend, including how many skills are symlinks, and the
+tab strip hides itself when the rail is visible.
+
+Press `t` to cycle the grouping: **scope**, **collection** (the repo a skill came
+from, such as `addyosmani/agent-skills` or `pstack (Lauren)`), or **flat**. `Enter`
+folds the group under the cursor.
 
 ### What the overview panel shows
 
