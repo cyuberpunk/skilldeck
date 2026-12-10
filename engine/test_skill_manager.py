@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -182,6 +183,18 @@ def run():
         # state and mcp storage files keep owner-only 0600 permissions
         assert (os.stat(home / sm.STATE).st_mode & 0o777) == 0o600
         assert (os.stat(home / sm.MCP_STORE).st_mode & 0o777) == 0o600
+
+        # a copy of the engine without session.py must fail with a clear message
+        import subprocess, shutil
+        cell = Path(tmp) / "cell"
+        cell.mkdir()
+        shutil.copy(sm.__file__, cell / "skill_manager.py")
+        # preview imports session.py lazily, so exercise it rather than --help
+        out = subprocess.run(
+            [sys.executable, str(cell / "skill_manager.py"), "preview"],
+            capture_output=True, text=True)
+        assert out.returncode != 0, "engine should fail without session.py"
+        assert "session.py is missing" in (out.stderr + out.stdout), out.stderr
 
         # dangling link is reported
         os.symlink(home / "nowhere", home / ".dsh/skills/ghost")
