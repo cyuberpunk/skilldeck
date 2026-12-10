@@ -624,9 +624,20 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
 # ---------------------------------------------------------------- session
 
 def _session_module():
-    """Import session.py from this directory without a package."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import session as sess
+    """Import session.py from this directory without a package.
+
+    Homebrew and old local installs shipped only skill_manager.py, so give a
+    precise error instead of a bare ImportError.
+    """
+    here = Path(__file__).resolve().parent
+    sys.path.insert(0, str(here))
+    try:
+        import session as sess
+    except ImportError as e:
+        raise SystemExit(
+            f"session.py is missing next to {Path(__file__).name} in {here}. "
+            "Reinstall (make install or brew reinstall skilldeck)."
+        ) from e
     return sess
 
 
