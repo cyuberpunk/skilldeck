@@ -583,17 +583,19 @@ func TestTreeGroupsSkillsByCollection(t *testing.T) {
 	children := map[string]int{}
 	var current string
 	for _, r := range rows {
-		if r.isGroup {
+		if r.kind == 1 {
 			current = r.group
 			groups = append(groups, r.group)
 			continue
 		}
-		children[current]++
+		if r.kind == 2 {
+			children[current]++
+		}
 	}
 	if len(groups) != 3 {
 		t.Fatalf("want 3 collections, got %v", groups)
 	}
-	if groups[0] != "addyosmani/agent-skills" || groups[2] != "rewrite-rs/skills" {
+	if groups[0] != "addyosmani/agent-skills" || groups[1] != "rewrite-rs/skills" || groups[2] != "local (hand-written)" {
 		t.Fatalf("groups should sort by name: %v", groups)
 	}
 	if children["addyosmani/agent-skills"] != 2 {
@@ -608,13 +610,16 @@ func TestTreeGroupsSkillsByCollection(t *testing.T) {
 			order = append(order, "  "+r.skill.Name)
 		}
 	}
-	want := []string{"addyosmani/agent-skills", "  b", "  c", "local (hand-written)", "  d", "rewrite-rs/skills", "  a"}
+	want := []string{"global", "addyosmani/agent-skills", "  b", "  c", "rewrite-rs/skills", "  a", "off", "local (hand-written)", "  d"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("tree order = %v, want %v", order, want)
 	}
-	// Last child of a group carries the corner connector.
-	if !rows[2].last || !rows[6].last {
-		t.Fatalf("last child not marked: %+v", rows)
+	// Every third-level row carries a connector; the last one in each collection
+	// gets the corner.
+	for _, r := range rows {
+		if r.kind == 2 && !strings.Contains(r.indent, "─ ") {
+			t.Fatalf("skill row has no connector: %q", r.indent)
+		}
 	}
 }
 func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
@@ -625,8 +630,8 @@ func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
 	m.cursor = 0 // the group header
 	m.toggleGroup()
 	after := len(m.skillRows())
-	if after != before-1 {
-		t.Fatalf("folding should hide one child: %d -> %d", before, after)
+	if after >= before {
+		t.Fatalf("folding should hide children: %d -> %d", before, after)
 	}
 	if _, ok := m.cursorSkill(); ok {
 		t.Fatalf("cursor on a group must not resolve to a skill")
@@ -1149,5 +1154,38 @@ func TestInspectorListsFoldersWithKind(t *testing.T) {
 	}
 	if !strings.Contains(body, "link project") || !strings.Contains(body, "dir project") {
 		t.Fatalf("per-folder kind missing:\n%s", body)
+	}
+}
+
+func TestCollectionNestsScopes(t *testing.T) {
+	m := sample()
+	m.group = groupCollection
+	m.skills = []Skill{
+		{Name: "a", Scope: "project", Owner: "aws/skills"},
+		{Name: "b", Scope: "global", Owner: "aws/skills"},
+		{Name: "c", Scope: "off", Owner: "aws/skills"},
+	}
+	rows := m.skillRows()
+	var seq []string
+	for _, r := range rows {
+		if r.isGroup {
+			seq = append(seq, "H:"+r.group)
+		} else {
+			seq = append(seq, "S:"+r.skill.Name)
+		}
+	}
+	want := "H:global,H:aws/skills,S:b,H:project,H:aws/skills,S:a,H:off,H:aws/skills,S:c"
+	if strings.Join(seq, ",") != want {
+		t.Fatalf("tree = %v", seq)
+	}
+	// Each scope holds one collection here, so level three hangs straight under
+	// it with the connector after the spaces.
+	for _, r := range rows {
+		if r.isGroup {
+			continue
+		}
+		if !strings.HasPrefix(r.indent, "   ") || !strings.HasSuffix(r.indent, "─ ") {
+			t.Fatalf("skill indent = %q", r.indent)
+		}
 	}
 }

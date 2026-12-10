@@ -174,6 +174,35 @@ menampilkan setiap folder dengan `↪ link` atau `▣ dir` beserta scope-nya.
 
 Legenda di rail kiri memuat jumlah symlink. Tab strip otomatis sembunyi saat rail tampil.
 
+### Mengelompokkan per collection
+
+Tekan `t` dua kali untuk tampilan collection. Section scope tetap ada, lalu repo asal
+skill masuk sebagai tingkat ketiga, jadi satu pohon menjawab asal skill tanpa
+kehilangan jawaban apakah dia aktif di sini:
+
+```
+❯ /project/franplus/agents,claude,devin,grok/skills
+  ├─ local (hand-written)
+  │  ├─ documentation-and-adrs          4 agents    120
+  │  ╰─ spec-driven-development         4 agents    152
+  ├─ pbakaus/impeccable
+  │  ╰─ impeccable                    ◉ 4 agents    152
+  ╰─ vercel-labs/skills
+     ╰─ find-skills                   ◉ 2 agents     81
+     global                                52 skills (15.3k)
+  ├─ Agents365-ai/mermaid-skill
+  │  ╰─ mermaid-skill                   1 agent     127
+  ╰─ Docsbook-io/docs-skills
+     ├─ docs-automate                   1 agent     198
+     ╰─ docs-manage                     1 agent     235
+```
+
+Tingkat satu scope, sama seperti header project. Tingkat dua collection, dengan garis
+vertikal yang tetap turun kalau masih ada collection lain. Tingkat tiga skill. Header
+scope tetap menjumlahkan skill dan biayanya; header collection dibiarkan kosong supaya
+barisnya tidak sesak.
+
+
 ## Skill yang dimatikan dan tempatnya
 
 Tidak ada yang dihapus. Setiap keadaan punya arti sendiri:

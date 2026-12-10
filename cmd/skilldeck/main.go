@@ -486,76 +486,128 @@ func (o overviewMode) String() string {
 
 // treeRow is either a collection header or a skill. The list renders these in order.
 type treeRow struct {
+	indent    string // box-drawing prefix, styled at render time
+	kind      int    // 0 scope header, 1 collection header, 2 skill
 	group     string
 	isGroup   bool
 	count     int
 	collapsed bool
-	last      bool // last child of its group, so it gets the corner connector
 	skill     Skill
 }
 
-// skillRows builds the grouped list. Flat mode yields one row per skill. Tree mode
-// makes each source collection a header ("addyosmani/agent-skills", "pstack
-// (Lauren)") followed by its skills.
+// skillRows builds the grouped list.
+//
+// flat       one row per skill
+// scope      a scope header, then its skills
+// collection a scope header, then a collection header, then its skills (three
+//
+//	levels), so the repository view keeps its scope sections
 func (m model) skillRows() []treeRow {
 	rows := m.visible()
 	if m.group == groupFlat {
 		out := make([]treeRow, 0, len(rows))
 		for _, s := range rows {
-			out = append(out, treeRow{skill: s})
+			out = append(out, treeRow{skill: s, kind: 2})
 		}
 		return out
 	}
 
-	groups := map[string][]Skill{}
-	var order []string
+	byScope := map[string][]Skill{}
+	var scopes []string
 	for _, s := range rows {
-		var g string
-		if m.group == groupScope {
-			g = s.Scope
-			if g == "" {
-				g = "off"
-			}
-			// "both" is a project skill that also loads globally, so it belongs in
-			// the project section instead of a section of its own.
-			if g == "both" && m.repo != "" {
-				g = "project"
-			}
-		} else {
-			g = s.Owner
-			if g == "" {
-				g = "unknown"
-			}
+		g := s.Scope
+		if g == "" {
+			g = "off"
 		}
-		if _, seen := groups[g]; !seen {
-			order = append(order, g)
+		if g == "both" && m.repo != "" {
+			g = "project"
 		}
-		groups[g] = append(groups[g], s)
+		if _, seen := byScope[g]; !seen {
+			scopes = append(scopes, g)
+		}
+		byScope[g] = append(byScope[g], s)
 	}
-	if m.group == groupScope {
-		// Project groups first when the panel is scoped to a repo, then globals.
-		sort.Slice(order, func(i, j int) bool {
-			if a, b := m.scopeRank(order[i]), m.scopeRank(order[j]); a != b {
-				return a < b
-			}
-			return order[i] < order[j]
-		})
-	} else {
-		sort.Strings(order)
-	}
+	sort.Slice(scopes, func(i, j int) bool {
+		if a, b := m.scopeRank(scopes[i]), m.scopeRank(scopes[j]); a != b {
+			return a < b
+		}
+		return scopes[i] < scopes[j]
+	})
 
-	out := make([]treeRow, 0, len(rows)+len(order))
-	for _, g := range order {
-		out = append(out, treeRow{group: g, isGroup: true, count: len(groups[g]), collapsed: m.collapsed[g]})
-		if m.collapsed[g] {
+	out := make([]treeRow, 0, len(rows)+len(scopes))
+	for _, scope := range scopes {
+		kids := byScope[scope]
+		out = append(out, treeRow{kind: 0, isGroup: true, group: scope, count: len(kids), collapsed: m.collapsed[scope]})
+		if m.collapsed[scope] {
 			continue
 		}
-		kids := groups[g]
-		for i, s := range kids {
-			out = append(out, treeRow{skill: s, group: g, last: i == len(kids)-1})
+		if m.group != groupCollection {
+			sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+			for i, s := range kids {
+				out = append(out, treeRow{kind: 2, indent: subConn(i == len(kids)-1), skill: s, group: scope})
+			}
+			continue
+		}
+
+		// collection: one level deeper, grouped by the repo the skill came from
+		byOwner := map[string][]Skill{}
+		var owners []string
+		for _, s := range kids {
+			owner := s.Owner
+			if owner == "" {
+				owner = "unknown"
+			}
+			if _, seen := byOwner[owner]; !seen {
+				owners = append(owners, owner)
+			}
+			byOwner[owner] = append(byOwner[owner], s)
+		}
+		sort.Strings(owners)
+		for oi, owner := range owners {
+			sub := byOwner[owner]
+			sort.Slice(sub, func(i, j int) bool { return sub[i].Name < sub[j].Name })
+			ownerLast := oi == len(owners)-1
+			out = append(out, treeRow{
+				kind:    1,
+				isGroup: true,
+				group:   owner,
+				count:   len(sub),
+				indent:  subConn(ownerLast),
+			})
+			base := branch(ownerLast)
+			for i, s := range sub {
+				out = append(out, treeRow{kind: 2, indent: base + subConn(i == len(sub)-1), skill: s, group: owner})
+			}
 		}
 	}
 	return out
+}
+
+// scopeKey maps a raw scope to the section it belongs to in this context.
+func scopeKey(m model, scope string) string {
+	if scope == "" {
+		return "off"
+	}
+	if scope == "both" && m.repo != "" {
+		return "project"
+	}
+	return scope
+}
+
+// subConn is the rounded connector for a child, branch above, corner at the end.
+func subConn(last bool) string {
+	if last {
+		return "╰─ "
+	}
+	return "├─ "
+}
+
+// branch keeps the vertical guide under a group that is not the last one.
+func branch(last bool) string {
+	if last {
+		return "   "
+	}
+	return "│  "
 }
 
 // cursorSkill returns the skill under the cursor and whether the cursor is on one.

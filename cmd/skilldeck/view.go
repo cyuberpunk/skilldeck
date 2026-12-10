@@ -887,12 +887,18 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
 			total := 0
-			for _, s := range rows {
-				if !s.isGroup && s.group == r.group {
+			if r.kind == 0 {
+				for _, s := range rows {
+					if s.isGroup || scopeKey(m, s.skill.Scope) != r.group {
+						continue
+					}
 					total += catalogCostOf(s.skill)
 				}
 			}
-			cnt := fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
+			cnt := ""
+			if r.kind == 0 {
+				cnt = fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
+			}
 			skillInnerW := curW + nameW + 2 + tokW
 			if tagsW > 0 {
 				skillInnerW += tagsW
@@ -903,7 +909,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - 2
 			var headCell string
 			headW := 0
-			if m.group == groupScope && r.group == "project" {
+			if r.kind == 0 && r.group == "project" && m.repo != "" {
 				// The project header is the path itself, with the agent folders that
 				// carry the skills in red: /project/franplus/<agents>/skills
 				folders := m.projectRoots()
@@ -939,17 +945,23 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				head := truncate(r.group, max(room, 8))
 				// A scope section is coloured like its rows, so "global" reads green
 				// and "off" reads grey.
-				if m.group == groupScope {
+				switch {
+				case r.kind == 0:
 					fg, _ := scopeColors(r.group)
 					headCell = lipgloss.NewStyle().Background(rowBg).Foreground(fg).
 						Bold(true).Render(head)
-				} else {
+				case r.kind == 1:
+					// A collection reads as a heading, like it did before nesting.
+					headCell = lipgloss.NewStyle().Background(rowBg).Foreground(cText).
+						Render(head)
+				default:
 					headCell = label.Render(head)
 				}
 				headW = lipgloss.Width(head)
 			}
 			gap := skillInnerW - lipgloss.Width(cur) - headW - lipgloss.Width(cnt)
-			inner := cur + headCell +
+			indentCell := lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(r.indent)
+			inner := cur + indentCell + headCell +
 				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
 				count.Render(cnt)
 			if selected {
@@ -980,14 +992,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 		suffixCell := lipgloss.NewStyle().Background(rowBg).Foreground(suffixFg).Render(suffix)
 
-		guide := ""
-		if m.group != groupFlat {
-			if r.last {
-				guide = "╰─ "
-			} else {
-				guide = "├─ "
-			}
-		}
+		guide := r.indent
 		nameAvail := max(nameW-lipgloss.Width(guide)-sufW, 8)
 		if tagsW > 0 {
 			nameAvail = max(nameAvail-1, 8)
