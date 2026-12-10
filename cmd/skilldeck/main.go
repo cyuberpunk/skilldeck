@@ -20,17 +20,18 @@ import (
 )
 
 type Skill struct {
-	Name          string   `json:"name"`
-	Scope         string   `json:"scope"`
-	Loaded        bool     `json:"loaded"`
-	Global        []string `json:"global"`
-	Project       []string `json:"project"`
-	Owners        []string `json:"owners"`
-	Owner         string   `json:"owner"`
-	Source        string   `json:"source"`
-	Bytes         int      `json:"bytes"`
-	Whitelisted   bool     `json:"whitelisted"`
-	CatalogTokens int      `json:"catalogTokens,omitempty"`
+	Name          string            `json:"name"`
+	Scope         string            `json:"scope"`
+	Loaded        bool              `json:"loaded"`
+	Global        []string          `json:"global"`
+	Project       []string          `json:"project"`
+	Owners        []string          `json:"owners"`
+	Owner         string            `json:"owner"`
+	Links         map[string]string `json:"links"`
+	Source        string            `json:"source"`
+	Bytes         int               `json:"bytes"`
+	Whitelisted   bool              `json:"whitelisted"`
+	CatalogTokens int               `json:"catalogTokens,omitempty"`
 }
 
 // AgentRow is one installed agent and what it loads right now.
@@ -431,7 +432,7 @@ func (m *model) visible() []Skill {
 		out = append(out, s)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if a, b := scopeRank(out[i].Scope), scopeRank(out[j].Scope); a != b {
+		if a, b := m.scopeRank(out[i].Scope), m.scopeRank(out[j].Scope); a != b {
 			return a < b
 		}
 		return out[i].Name < out[j].Name
@@ -526,7 +527,17 @@ func (m model) skillRows() []treeRow {
 		}
 		groups[g] = append(groups[g], s)
 	}
-	sort.Strings(order)
+	if m.group == groupScope {
+		// Project groups first when the panel is scoped to a repo, then globals.
+		sort.Slice(order, func(i, j int) bool {
+			if a, b := m.scopeRank(order[i]), m.scopeRank(order[j]); a != b {
+				return a < b
+			}
+			return order[i] < order[j]
+		})
+	} else {
+		sort.Strings(order)
+	}
 
 	out := make([]treeRow, 0, len(rows)+len(order))
 	for _, g := range order {
@@ -564,6 +575,86 @@ func (m *model) toggleGroup() {
 	m.collapsed[g] = !m.collapsed[g]
 }
 
+// storageKind answers how a skill exists in a root: a real directory copied in,
+// or a symlink into the library. The list marks a link with a chain so the
+// difference is visible instead of assumed.
+func storageKind(s Skill) string {
+	kind := ""
+	for _, k := range s.Links {
+		if k == "dir" {
+			return "dir"
+		}
+		kind = k
+	}
+	return kind
+}
+
+// rootTag shortens a skill root to the name a person would use: .claude/skills
+// becomes .claude, .config/devin/skills becomes .devin.
+func rootTag(root string) string {
+	root = strings.TrimSuffix(root, "/")
+	parts := strings.Split(root, "/")
+	if len(parts) >= 2 && parts[len(parts)-1] == "skills" {
+		parts = parts[:len(parts)-1]
+	}
+	if len(parts) > 1 && parts[0] == ".config" {
+		// ~/.config/<tool>/skills: the tool is the name people use.
+		return "." + parts[1]
+	}
+	// ~/.pi/agent/skills, ~/.omp/agent/skills: the first component is the tool.
+	return parts[0]
+}
+
+// rootAgents counts the installed agents that read a root, so a shared root is
+// not confused with a dedicated one.
+func (m model) rootAgents(root string) int {
+	n := 0
+	for _, a := range m.agents.Agents {
+		if a.ProjectPath == root || a.GlobalPath == root {
+			n++
+		}
+	}
+	return n
+}
+
+// rootTags lists the roots a skill is linked into, project roots first, each
+// shortened to the name a person uses and annotated when the root is shared.
+func (m model) rootTags(s Skill) string {
+	var tags []string
+	add := func(root string) {
+		// .agents/skills is the shared base: the list is built from it, so it is
+		// not worth a tag. The interesting part is what else has the skill.
+		if root == ".agents/skills" {
+			return
+		}
+		tag := rootTag(root)
+		if n := m.rootAgents(root); n > 3 {
+			tag += fmt.Sprintf("×%d", n)
+		}
+		for _, t := range tags {
+			if t == tag {
+				return
+			}
+		}
+		tags = append(tags, tag)
+	}
+	for _, r := range s.Project {
+		add(r)
+	}
+	for _, r := range s.Global {
+		add(r)
+	}
+	// Dots are noise in a narrow column, and more than two tags do not fit.
+	for i := range tags {
+		tags[i] = strings.TrimPrefix(tags[i], ".")
+	}
+	if len(tags) > 2 {
+		rest := len(tags) - 2
+		tags = append(tags[:2], fmt.Sprintf("+%d", rest))
+	}
+	return strings.Join(tags, " ")
+}
+
 // agentRoots resolves the selected agent filter into the two roots it reads.
 func (m model) agentRoots() (global, project string, ok bool) {
 	if m.agent == "" {
@@ -596,7 +687,29 @@ func rootMatch(s Skill, global, project string) bool {
 	return false
 }
 
-// scopeRank orders rows by how much they matter: loading first, stale links last.
+// scopeRank orders rows by what matters in context: inside a repository the
+// skills attached here come first, then the shared globals.
+func (m model) scopeRank(scope string) int {
+	if m.repo != "" {
+		switch scope {
+		case "both":
+			return 0
+		case "project":
+			return 1
+		case "global":
+			return 2
+		case "off":
+			return 3
+		case "pool", "archived":
+			return 4
+		case "orphan":
+			return 5
+		}
+		return 6
+	}
+	return scopeRank(scope)
+}
+
 func scopeRank(scope string) int {
 	switch scope {
 	case "both":

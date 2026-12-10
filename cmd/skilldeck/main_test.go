@@ -724,7 +724,7 @@ func TestDefaultGroupingIsScope(t *testing.T) {
 			groups = append(groups, r.group)
 		}
 	}
-	if strings.Join(groups, ",") != "both,global,off,project" {
+	if strings.Join(groups, ",") != "both,global,project,off" {
 		t.Fatalf("scope groups = %v", groups)
 	}
 }
@@ -754,21 +754,50 @@ func TestScopeCellIsFixedWidth(t *testing.T) {
 	}
 }
 
-func TestGroupedRowsHaveNoScopePill(t *testing.T) {
+func TestGroupedRowsCarryScopeLogo(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 40
 	m.group = groupScope
-	m.skills = []Skill{{Name: "one", Scope: "global"}}
+	m.skills = []Skill{{Name: "one", Scope: "global", Global: []string{".dsh/skills"}, Links: map[string]string{".dsh/skills": "dir"}}}
 	out := m.View()
 	if strings.Contains(out, "ON global") {
 		t.Fatalf("pill text should be gone")
 	}
 	for _, line := range strings.Split(out, "\n") {
 		if strings.Contains(line, "one") {
-			if strings.Contains(line, "\u25cf") || strings.Contains(line, "\u25cb") {
-				t.Fatalf("grouped row should not repeat the scope icon: %q", line)
+			if !strings.Contains(line, "\u25cf") {
+				t.Fatalf("row should start with the scope logo: %q", line)
 			}
 		}
+	}
+}
+
+func TestLinkedSkillUsesChainLogo(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.group = groupScope
+	m.skills = []Skill{{Name: "linked", Scope: "global", Global: []string{".claude/skills"}, Links: map[string]string{".claude/skills": "link"}}}
+	out := m.View()
+	if !strings.Contains(out, "\u26d3") {
+		t.Fatalf("a symlinked skill should show the chain logo")
+	}
+}
+
+func TestRowShowsAgentTags(t *testing.T) {
+	m := sample()
+	m.width, m.height = 170, 40
+	m.group = groupScope
+	m.agents = AgentList{Agents: []AgentRow{
+		{Name: "Claude Code", ProjectPath: ".claude/skills"},
+	}}
+	m.skills = []Skill{{Name: "tagged", Scope: "project", Project: []string{".claude/skills"},
+		Links: map[string]string{".claude/skills": "link"}}}
+	out := m.View()
+	if !strings.Contains(out, "ROOTS") {
+		t.Fatalf("tags column missing")
+	}
+	if !strings.Contains(out, "claude") {
+		t.Fatalf("root tag missing: %q", out)
 	}
 }
 

@@ -164,7 +164,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
     def row(name: str) -> dict:
         return rows.setdefault(name, {"name": name, "global": [], "project": [],
                                       "pool": False, "archived": False,
-                                      "library": False, "bytes": 0,
+                                      "library": False, "bytes": 0, "links": {},
                                       "dangling": []})
 
     lib = library_root(home)
@@ -189,6 +189,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 continue
             if p.is_dir():
                 r["global"].append(t)
+                r["links"][t] = "link" if p.is_symlink() else "dir"
                 r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
 
     if repo:
@@ -206,6 +207,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                     continue
                 if p.is_dir() and t not in r["project"]:
                     r["project"].append(t)
+                    r["links"][t] = "link" if p.is_symlink() else "dir"
 
     for name in list(rows):
         if (home / POOL / name).is_dir():
