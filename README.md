@@ -194,6 +194,8 @@ skilldeck --profile design --repo ~/project/landing-page
 | `f` | Cycle the scope filter: all, loaded, global, project, both, off |
 | `Enter` | Fold or unfold the selected source collection |
 | `t` | Switch between grouped tree and flat list |
+| `o` | Switch the overview panel: budget or connect |
+| `]` / `[` | Widen or narrow the overview column |
 | `o` | Agents panel: open the selected agent config dir in your file manager |
 | `O` | Agents panel: open its first skill directory |
 | `c` | Agents panel: copy its config path to the clipboard |
@@ -423,6 +425,37 @@ The tab strip hides itself when the terminal is wide enough for the `workspace`
 rail, since the rail already lists every view. Narrow terminals drop the rail and
 bring the tabs back.
 
+### What the overview panel shows
+
+Press `o` to switch the right panel.
+
+**budget** (default) is the prompt cost: total catalog tokens, MCP schema tokens,
+and an activity sparkline.
+
+**connect** answers what is wired into this repository right now:
+
+```
+MCP CONNECTED 2
+● DoopDesign 74 tools
+● teable 13 tools
+config ~/.dsh/storages/mcp_manager.json
+─────────────────────────
+PROJECT SKILLS 12
+◉ .agents/skills
+├─ documentation-and-adrs
+├─ planning-and-task-breakdown
+╰─ spec-driven-development
+◉ .claude/skills
+├─ find-skills
+╰─ impeccable
+```
+
+Only enabled MCP servers and skills attached to this repo are listed. Library-only
+skills stay out, because they cost nothing here. Each skill shows the root that
+links it.
+
+Widen or narrow the column with `]` and `[`. The default is a little wider than a
+quarter of the terminal, and the width clamps between 24 and 46 columns.
 ### Which agents are installed
 
 Press 7 for Agents. Only agents detected on this machine appear, so the page never lists a provider you do not run.

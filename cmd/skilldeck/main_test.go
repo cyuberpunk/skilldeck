@@ -807,3 +807,77 @@ func TestRailLegendSitsAtTheBottom(t *testing.T) {
 		t.Fatalf("legend should name the scopes")
 	}
 }
+
+func TestOverviewSwitchesMode(t *testing.T) {
+	m := sample()
+	if m.overview != overviewBudget {
+		t.Fatalf("default should be budget")
+	}
+	mm, _ := m.Update(key("o"))
+	m = mm.(model)
+	if m.overview != overviewConnect {
+		t.Fatalf("o should switch to connect")
+	}
+	if !strings.Contains(m.msg, "connect") {
+		t.Fatalf("switch should be reported, got %q", m.msg)
+	}
+	mm, _ = m.Update(key("o"))
+	if mm.(model).overview != overviewBudget {
+		t.Fatalf("o should cycle back to budget")
+	}
+}
+
+func TestRailWidthKeys(t *testing.T) {
+	m := sample()
+	m.width = 126
+	base := m.widthOfRail()
+	mm, _ := m.Update(key("]"))
+	m = mm.(model)
+	if m.widthOfRail() != base+2 {
+		t.Fatalf("] should widen by 2: %d -> %d", base, m.widthOfRail())
+	}
+	mm, _ = m.Update(key("["))
+	m = mm.(model)
+	if m.widthOfRail() != base {
+		t.Fatalf("[ should narrow by 2 back to %d, got %d", base, m.widthOfRail())
+	}
+	for i := 0; i < 20; i++ {
+		mm, _ = m.Update(key("["))
+		m = mm.(model)
+	}
+	if m.widthOfRail() != 24 {
+		t.Fatalf("width should clamp at 24, got %d", m.widthOfRail())
+	}
+}
+
+func TestOverviewConnectListsOnlyAttached(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.overview = overviewConnect
+	m.mcp = []MCPRow{
+		{Name: "on-server", Enabled: true},
+		{Name: "off-server", Enabled: false},
+	}
+	m.skills = []Skill{
+		{Name: "attached", Scope: "project", Project: []string{".claude/skills"}},
+		{Name: "library-only", Scope: "off"},
+	}
+	// The panel body, not the whole frame: the list on the left still shows every
+	// skill, only the overview is filtered.
+	body := m.overviewBody(34, 20)
+	if !strings.Contains(body, "MCP CONNECTED") || !strings.Contains(body, "PROJECT SKILLS") {
+		t.Fatalf("connect view needs both sections:\n%s", body)
+	}
+	if !strings.Contains(body, "on-server") {
+		t.Fatalf("enabled server missing")
+	}
+	if strings.Contains(body, "off-server") {
+		t.Fatalf("disabled server should not be listed")
+	}
+	if !strings.Contains(body, "attached") {
+		t.Fatalf("repo skill missing")
+	}
+	if strings.Contains(body, "library-only") {
+		t.Fatalf("library-only skill should not appear in connect view")
+	}
+}
