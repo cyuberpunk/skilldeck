@@ -802,6 +802,24 @@ GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./cmd/skil
 
 ---
 
+## Branch protection
+
+`main` is locked by a GitHub ruleset named **lock main: PR only, owner bypass**:
+
+| Rule | Setting |
+|---|---|
+| Merge path | pull request only, review threads must be resolved |
+| Required checks | `Test & Vet` and `Secret Scan`, and the branch must be up to date |
+| Deletion | blocked |
+| Force push | blocked |
+| Bypass | repository admin only, which is the owner |
+
+Pull requests may be merged with merge, squash, or rebase. Direct pushes to `main` are rejected for everyone except the repository admin, so automation must open a PR like a person does.
+
+The ruleset replaces the older classic branch protection. One mechanism, one place to look.
+
+---
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture rules, coding style, and the PR checklist.
