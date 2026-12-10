@@ -382,24 +382,46 @@ bring the tabs back.
 
 ### Which skills are actually loading
 
-The Skills panel answers that directly. Every row carries one pill:
+Every row starts with one icon and a colour. No pills, no `ON`/`OFF` prefix:
+the icon shape carries that meaning.
 
-| Pill | Meaning |
-|---|---|
-| `ON global` | linked into the user-level roots of every agent, so every session pays it |
-| `ON proj` | linked only into a client skill root that exists in this repository |
-| `ON both` | global and this repository |
-| `OFF` | sits in `~/.agents/library/skills`, linked nowhere, never loads |
-| `BROKEN` | a link points at a directory that no longer exists |
+| Icon | Scope | Meaning |
+|---|---|---|
+| `◉` | `both` | linked globally and in this repository |
+| `●` | `global` | linked into the user-level roots, so every session of that agent pays for it |
+| `○` | `project` | linked only into a skill root that exists in this repository |
+| `◇` | `pool` | staged in `~/.dsh/skills-ondemand`, not linked yet |
+| `·` | `off` | sits in `~/.agents/library/skills` and is linked nowhere, so it never loads |
+| `✕` | `broken` | a link points at a directory that no longer exists |
+| `▣` | `archived` | moved to `~/.dsh/skill-archive` |
 
-A skill can be listed in the library and still be `OFF`. That is the normal state for most of a large library: installed, curated, and deliberately not loaded.
+A filled shape means the skill loads right now; hollow or tiny means it does not.
+The worst state to have is a skill you believe is loading and is not: that is `off`.
 
-Press `f` to cycle the scope filter: all, loaded, global, project, both, off. The active filter shows as a chip next to the tabs, and the panel title reads `scope global · 55 on · 11 off · 49 shown`. From a shell:
+### Grouping
 
-    skilldeck --print skills --scope loaded
-    skilldeck --print skills --scope off
-    python3 "$ENGINE" scan --repo ~/project/app --scope project
-    skilldeck --print skills --scope off --flat
+The list is grouped by scope by default, so the first thing you read is how many
+skills are global, project-only, and idle:
+
+```
+◉ both                                                          2
+  ├─ find-skills                       ━─────────     81
+  ╰─ impeccable                        ━─────────    152
+● global                                                       51
+  ├─ agent-canvas                      ━─────────     42
+  ╰─ async-rust                        ━─────────    104
+○ project                                                       4
+· off                                                          11
+```
+
+Press `t` to cycle the grouping: **scope**, then **collection** (the repo a skill
+was installed from, such as `addyosmani/agent-skills` or `pstack (Lauren)`), then
+**flat**. Press `Enter` to fold the group under the cursor. Inside a group the
+scope cell is dropped, because the header already names it.
+
+The tab strip hides itself when the terminal is wide enough for the `workspace`
+rail, since the rail already lists every view. Narrow terminals drop the rail and
+bring the tabs back.
 
 ### Which agents are installed
 

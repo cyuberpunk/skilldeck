@@ -273,20 +273,19 @@ func (m model) inspector(w, innerH int) string {
 		s, onSkill := m.cursorSkill()
 		if !onSkill {
 			if len(m.skillRows()) > 0 {
-				return stMuted.Render("A collection is selected. Press enter to fold it open or closed.")
+				return stMuted.Render("A group is selected. Press enter to fold it open or closed.")
 			}
 			return stMuted.Render("Select a skill to inspect")
 		}
-		fg, bg := scopeColors(s.Scope)
-		badges := pill(scopeLabel(s.Scope), fg, bg)
+		badges := scopeCell(s.Scope, cCanvas, 12)
 		if s.Whitelisted {
-			badges += " " + pill("★ always", cAmber, cAmberBg)
+			badges += " " + lipgloss.NewStyle().Foreground(cAmber).Render("★ always")
 		}
 		if s.Scope == "project" || s.Scope == "both" {
-			badges += " " + softPill("repo: "+shortRepo(m.repo), cSubtext, cTabIdle)
+			badges += " " + lipgloss.NewStyle().Foreground(cSubtext).Render("◇ "+shortRepo(m.repo))
 		}
 		if s.Owner != "" {
-			badges += " " + softPill(s.Owner, cViolet, cViolBg)
+			badges += " " + lipgloss.NewStyle().Foreground(cViolet).Render("▤ "+s.Owner)
 		}
 
 		catalog := catalogCostOf(s)
@@ -628,7 +627,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	innerMax := max(contentW-2, 20)
 	const (
 		curW   = 2  // "❯ " or "  "
-		badgeW = 11 // caps + "ON global"
+		badgeW = 10 // icon + space + "project"
 		tokW   = 6  // " 21.8k"
 	)
 	barW := 10
@@ -637,17 +636,33 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	} else if innerMax < 64 {
 		barW = 7
 	}
-	// Row width is cur + pill + gap + name + gap + meter + gap + cost. The tree
-	// connector lives inside the name cell, so it must not shrink that budget.
-	fixed := curW + badgeW + 1 + tokW + 1 + 1
+	// A group header already names the scope, so grouped rows drop the scope cell
+	// and spend those columns on the skill name instead.
+	cellW := badgeW
+	if m.group != groupFlat {
+		cellW = 0
+	}
+	// Row width is cur + scope cell + gap + name + gap + meter + gap + cost. The
+	// tree connector lives inside the name cell, so it must not shrink that budget.
+	fixed := curW + tokW + 2
+	if cellW > 0 {
+		fixed += cellW + 1
+	}
 	if barW > 0 {
 		fixed += barW + 1
 	}
 	nameW := max(innerMax-fixed, 12)
 
 	// The connector lives inside the name cell, so the header lines up with the
-	// pills and never with the tree markers.
-	hdr := "  " + padRight("ACTIVE", badgeW) + " " + padRight("SKILL", nameW)
+	// rows and never with the tree markers.
+	hdr := "  "
+	if cellW > 0 {
+		hdr += padRight("SCOPE", cellW) + " " + padRight("SKILL", nameW)
+	} else {
+		// Grouped rows put the connector inside the name cell, so the header keeps
+		// that indent and matches the row width exactly.
+		hdr += "   " + padRight("SKILL", nameW-3)
+	}
 	if barW > 0 {
 		hdr += " " + padRight("COST", barW+1+tokW)
 	} else {
@@ -674,24 +689,31 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		if r.isGroup {
-			// Collection header: a filled circle when the children are showing, a
-			// ring when folded. The count is right aligned with the cost column.
-			marker := "◉ "
-			if r.collapsed {
-				marker = "○ "
+			// Group header: one icon that doubles as the fold state, the group name,
+			// then how many skills it holds, right aligned with the cost column.
+			fg, _ := scopeColors(r.group)
+			icon := scopeIcon(r.group)
+			if m.group != groupScope {
+				icon = "◉"
+				fg = cSubtext
 			}
+			if r.collapsed {
+				icon = "○"
+			}
+			groupIcon := lipgloss.NewStyle().Background(rowBg).Foreground(fg).Render(icon + " ")
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
 			cnt := fmt.Sprintf("%d", r.count)
 			// Match the skill row width exactly so counts and costs share a column.
-			skillInnerW := curW + badgeW + 1 + nameW + 1 + tokW + 1
+			skillInnerW := curW + nameW + 2 + tokW
 			if barW > 0 {
 				skillInnerW += barW + 1
 			}
-			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - 3
-			head := marker + truncate(r.group, max(room, 8))
-			gap := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(head) - lipgloss.Width(cnt)
-			inner := cur + label.Render(head) +
+			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - lipgloss.Width(groupIcon) - 2
+			head := truncate(r.group, max(room, 8))
+			gap := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(groupIcon) -
+				lipgloss.Width(head) - lipgloss.Width(cnt)
+			inner := cur + groupIcon + label.Render(head) +
 				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
 				count.Render(cnt)
 			if selected {
@@ -703,14 +725,16 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		s := r.skill
-		fg, bg := scopeColors(s.Scope)
-		pillStr := rowPillFixed(scopeLabel(s.Scope), fg, bg, rowBg, true, badgeW)
+		pillStr := ""
+		if cellW > 0 {
+			pillStr = scopeCell(s.Scope, rowBg, cellW) + sp
+		}
 
 		// Tree connectors: a rounded corner for the last child, a branch above it.
 		// The guide is dim so the eye follows the skill names, not the lines.
 		indent := ""
 		guide := ""
-		if m.tree {
+		if m.group != groupFlat {
 			if r.last {
 				guide = "╰─ "
 			} else {
@@ -757,11 +781,12 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		tokStr := lipgloss.NewStyle().Foreground(tokFg).Background(rowBg).
 			Render(fmt.Sprintf("%*s", tokW, humanTokens(toks)))
 
+		barFg, _ := scopeColors(s.Scope)
 		var inner string
 		if barW > 0 {
-			inner = cur + pillStr + sp + nameCell + sp + barOn(toks, maxTok, barW, fg, rowBg) + sp + tokStr
+			inner = cur + pillStr + nameCell + sp + barOn(toks, maxTok, barW, barFg, rowBg) + sp + tokStr
 		} else {
-			inner = cur + pillStr + sp + nameCell + sp + tokStr
+			inner = cur + pillStr + nameCell + sp + tokStr
 		}
 		if selected {
 			b.WriteString(selectedRow(inner, contentW) + "\n")
@@ -1010,17 +1035,18 @@ func (m model) helpBody(contentW int) string {
 			{"tab", "cycle views smoothly (shift+tab reverses)"},
 			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
 			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
-			{"t", "switch between grouped tree and flat list"},
+			{"t", "cycle grouping: scope, collection, flat"},
 			{"enter", "fold or unfold the selected source collection"},
 			{"/", "filter skills by name"},
 			{"esc", "clear filter and return to skills"},
 		}},
-		{"SCOPE", [][2]string{
-			{"ON global", "loaded into every session of every agent"},
-			{"ON proj", "loaded only inside the current repository"},
-			{"ON both", "global and this repository"},
-			{"OFF", "in the library, linked nowhere, never loads"},
-			{"BROKEN", "a link points at a missing directory"},
+		{"SCOPE ICONS", [][2]string{
+			{"◉ both", "global and this repository"},
+			{"● global", "loaded into every session of every agent"},
+			{"○ project", "loaded only inside the current repository"},
+			{"◇ pool", "staged in the on-demand pool, not linked yet"},
+			{"· off", "in the library, linked nowhere, never loads"},
+			{"✕ broken", "a link points at a missing directory"},
 		}},
 		{"AGENTS", [][2]string{
 			{"o", "open the selected agent's config directory"},
@@ -1367,11 +1393,9 @@ func (m model) agentsBody(contentW, innerH int) string {
 		if mgr == "" {
 			mgr = "-"
 		}
-		mgrPill := rowPill(truncate(mgr, mgrW-2), cViolet, cViolBg, rowBg, false)
-		// Pad after the pill so the column stays aligned without stretching the pill.
-		if gap := mgrW - lipgloss.Width(mgrPill); gap > 0 {
-			mgrPill += lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", gap))
-		}
+		// Icon plus colour instead of a pill, padded to the column width.
+		mgrPill := lipgloss.NewStyle().Background(rowBg).Foreground(cViolet).
+			Render(padRight("▤ "+truncate(mgr, max(mgrW-3, 1)), mgrW))
 		inner := cur + ns.Render(padRight(a.Name, nameW)) + sp + mgrPill + sp +
 			lipgloss.NewStyle().Foreground(cText).Background(rowBg).
 				Render(fmt.Sprintf("%*d", numW, a.Skills)) + sp
@@ -1410,28 +1434,48 @@ func catalogCostOf(s Skill) int {
 	return (s.Bytes + 3) / 4
 }
 
-// scopeLabel renders the pill text. ON means the skill is in a prompt right
-// now; OFF means it exists in the library and loads nowhere.
-func scopeLabel(scope string) string {
+// scopeIcon is the single glyph in front of a skill. A filled shape means the
+// skill is loading right now; a hollow or tiny one means it is not.
+func scopeIcon(scope string) string {
 	switch scope {
-	case "global":
-		return "ON global"
-	case "project":
-		return "ON proj"
 	case "both":
-		return "ON both"
-	case "off":
-		return "OFF"
-	case "orphan":
-		return "orphan"
-	case "broken":
-		return "BROKEN"
+		return "◉"
+	case "global":
+		return "●"
+	case "project":
+		return "○"
 	case "pool":
-		return "pool"
+		return "◇"
+	case "orphan":
+		return "◈"
+	case "broken":
+		return "✕"
 	case "archived":
-		return "archive"
+		return "▣"
 	}
-	return padRight(scope, 7)
+	return "·"
+}
+
+// scopeWord is the text after the icon. No "ON" prefix: the icon already says it.
+func scopeWord(scope string) string {
+	switch scope {
+	case "global", "project", "both", "off", "pool", "orphan", "broken", "archived":
+		return scope
+	}
+	return scope
+}
+
+// scopeCell renders the icon plus label in exactly w columns, so every column
+// after it stays aligned without a pill.
+func scopeCell(scope string, rowBg lipgloss.Color, w int) string {
+	fg, _ := scopeColors(scope)
+	icon := lipgloss.NewStyle().Foreground(fg).Background(rowBg).Render(scopeIcon(scope))
+	word := lipgloss.NewStyle().Foreground(fg).Background(rowBg).Render(scopeWord(scope))
+	cell := icon + lipgloss.NewStyle().Background(rowBg).Render(" ") + word
+	if gap := w - lipgloss.Width(cell); gap > 0 {
+		cell += lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", gap))
+	}
+	return cell
 }
 
 func comma(n int) string {
