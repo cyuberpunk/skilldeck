@@ -18,11 +18,12 @@ import (
 )
 
 type Skill struct {
-	Name        string   `json:"name"`
-	Status      string   `json:"status"`
-	Global      []string `json:"global"`
-	Bytes       int      `json:"bytes"`
-	Whitelisted bool     `json:"whitelisted"`
+	Name         string   `json:"name"`
+	Status       string   `json:"status"`
+	Global       []string `json:"global"`
+	Bytes        int      `json:"bytes"`
+	Whitelisted  bool     `json:"whitelisted"`
+	CatalogTokens int     `json:"catalogTokens,omitempty"`
 }
 
 // Whitelist is the always-on set, immune to profile switches.
@@ -59,8 +60,63 @@ const (
 	vProfiles
 	vMCP
 	vUsage
+	vSession
+	vVersions
 	vHelp
 )
+
+// viewCount keeps tab/shift+tab cycling correct when a view is added.
+const viewCount = int(vHelp) + 1
+
+// SessionPreview is what an agent sends when a chat starts, per agent.
+type SessionPreview struct {
+	Agents map[string]PreviewAgent `json:"agents"`
+	Note   string                  `json:"note"`
+}
+
+type PreviewAgent struct {
+	Skills                   []PreviewSkill `json:"skills"`
+	CatalogTokens            int            `json:"catalogTokens"`
+	BodyTokensIfAllLoaded    int            `json:"bodyTokensIfAllLoaded"`
+	MCP                      *PreviewMCP    `json:"mcp,omitempty"`
+}
+
+type PreviewSkill struct {
+	Name        string `json:"name"`
+	Root        string `json:"root"`
+	Catalog     int    `json:"catalog"`
+	Body        int    `json:"body"`
+	Description string `json:"description"`
+}
+
+type PreviewMCP struct {
+	Servers  []PreviewServer `json:"servers"`
+	Enabled  int             `json:"enabled"`
+	Tokens   int             `json:"tokens"`
+	Measured bool            `json:"measured"`
+	Note     string          `json:"note"`
+}
+
+type PreviewServer struct {
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
+	Tools  *int   `json:"tools"`
+}
+
+// SkillVersion is one library skill compared with the repo it came from.
+type SkillVersions struct {
+	CheckedAt int                    `json:"checkedAt"`
+	Counts    map[string]int         `json:"counts"`
+	Items     map[string]SkillSource `json:"items"`
+}
+
+type SkillSource struct {
+	Status string `json:"status"`
+	Source *string `json:"source"`
+	Pinned string `json:"pinned"`
+	Head   string `json:"head"`
+	Note   string `json:"note"`
+}
 
 type focusArea int
 
@@ -80,6 +136,9 @@ type model struct {
 	mcp      []MCPRow
 	usage    Usage
 	white    Whitelist
+	preview  SessionPreview
+	versions SkillVersions
+	vcursor  int
 
 	cursor int
 	offset int
@@ -115,6 +174,58 @@ func (m *model) reloadAll() {
 	m.reloadMCP()
 	m.reloadWhitelist()
 	m.loadCachedUsage()
+	m.reloadPreview()
+	m.reloadVersions(false)
+}
+
+// reloadPreview asks the engine what each agent would send at session start.
+func (m *model) reloadPreview() {
+	out, err := run(m.engine, "preview", "--repo", m.repo, "--json")
+	if err != nil {
+		return
+	}
+	var p SessionPreview
+	if err := json.Unmarshal([]byte(out), &p); err != nil {
+		return
+	}
+	m.preview = p
+	m.applyCatalogCosts()
+}
+
+// applyCatalogCosts copies per-agent measured cost onto the skill rows so the
+// list shows what a session actually pays instead of the file size.
+func (m *model) applyCatalogCosts() {
+	cost := map[string]int{}
+	for _, a := range m.preview.Agents {
+		for _, s := range a.Skills {
+			if s.Catalog > 0 && (cost[s.Name] == 0 || s.Catalog < cost[s.Name]) {
+				cost[s.Name] = s.Catalog
+			}
+		}
+	}
+	for i := range m.skills {
+		if c, ok := cost[m.skills[i].Name]; ok {
+			m.skills[i].CatalogTokens = c
+		}
+	}
+}
+
+// reloadVersions compares each library skill with the repo it came from. The
+// engine caches results, so a warm call is instant; refresh forces a recheck.
+func (m *model) reloadVersions(refresh bool) {
+	args := []string{"versions", "--json"}
+	if refresh {
+		args = append(args, "--refresh")
+	}
+	out, err := run(m.engine, args...)
+	if err != nil {
+		return
+	}
+	var v SkillVersions
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return
+	}
+	m.versions = v
 }
 
 func (m *model) loadCachedUsage() {
@@ -313,10 +424,10 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.switchView(vSkills)
 		return m, nil
 	case "tab":
-		m.switchView(view((int(m.v) + 1) % 5))
+		m.switchView(view((int(m.v) + 1) % viewCount))
 		return m, nil
 	case "shift+tab":
-		m.switchView(view((int(m.v) + 4) % 5))
+		m.switchView(view((int(m.v) + viewCount - 1) % viewCount))
 		return m, nil
 	case "1", "s":
 		m.switchView(vSkills)
@@ -333,7 +444,13 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.offset = 0
 		m.loadUsage()
 		return m, nil
-	case "5":
+	case "5", "e":
+		m.switchView(vSession)
+		return m, nil
+	case "6", "v":
+		m.switchView(vVersions)
+		return m, nil
+	case "7":
 		m.switchView(vHelp)
 		return m, nil
 	case "h", "left":
@@ -350,9 +467,9 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.focus == fNav {
 		switch key {
 		case "down", "j":
-			m.switchView(view((int(m.v) + 1) % 5))
+			m.switchView(view((int(m.v) + 1) % viewCount))
 		case "up", "k":
-			m.switchView(view((int(m.v) + 4) % 5))
+			m.switchView(view((int(m.v) + viewCount - 1) % viewCount))
 		case "enter":
 			m.focus = fMain
 		}
@@ -372,6 +489,26 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.cursor = 0
 	case "G":
 		m.cursor = max(0, m.listLen()-1)
+	}
+
+	if m.v == vSession || m.v == vVersions {
+		switch key {
+		case "down", "j":
+			if m.cursor < m.listLen()-1 {
+				m.cursor++
+			}
+		case "up", "k":
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case "r":
+			m.reloadVersions(true)
+			m.msg = "rechecked upstream"
+		case "u":
+			m.reloadPreview()
+			m.msg = "refreshed session preview"
+		}
+		return m, nil
 	}
 
 	switch m.v {
@@ -435,6 +572,10 @@ func (m *model) listLen() int {
 		return len(m.mcp)
 	case vUsage:
 		return len(m.usage.Counts)
+	case vSession:
+		return len(m.preview.Agents)
+	case vVersions:
+		return len(m.versions.Items)
 	}
 	return len(m.visible())
 }
@@ -614,8 +755,13 @@ func main() {
 	// Non-interactive path: agents and scripts cannot attach to a TTY.
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
-		if m.v == vUsage {
+		switch m.v {
+		case vUsage:
 			m.loadUsage()
+		case vSession:
+			m.reloadPreview()
+		case vVersions:
+			m.reloadVersions(false)
 		}
 		switch {
 		case jsonOut:
@@ -626,6 +772,10 @@ func main() {
 				emit(m.mcp)
 			case vUsage:
 				emit(m.usage)
+			case vSession:
+				emit(m.preview)
+			case vVersions:
+				emit(m.versions)
 			default:
 				emit(m.skills)
 			}
@@ -657,6 +807,10 @@ func parseView(s string) view {
 		return vMCP
 	case "usage":
 		return vUsage
+	case "session", "preview":
+		return vSession
+	case "versions", "version":
+		return vVersions
 	case "help":
 		return vHelp
 	}

@@ -156,7 +156,9 @@ func navItems() []navItem {
 		{vProfiles, "2", "p", "Profiles"},
 		{vMCP, "3", "m", "MCP"},
 		{vUsage, "4", "u", "Usage"},
-		{vHelp, "5", "?", "Help"},
+		{vSession, "5", "e", "Session"},
+		{vVersions, "6", "v", "Versions"},
+		{vHelp, "7", "?", "Help"},
 	}
 }
 
@@ -181,6 +183,8 @@ func (m model) navSidebar(w, innerH int) string {
 		vProfiles: fmt.Sprint(len(m.profiles)),
 		vMCP:      fmt.Sprintf("%d/%d", mcpOn, len(m.mcp)),
 		vUsage:    usageCountLabel(m.usage),
+		vSession:  fmt.Sprint(len(m.preview.Agents)),
+		vVersions: fmt.Sprintf("%d/%d", m.versions.Counts["current"], len(m.versions.Items)),
 		vHelp:     "",
 	}
 
@@ -260,9 +264,12 @@ func (m model) inspector(w, innerH int) string {
 		}
 		b.WriteString(badges + "\n\n")
 
-		toks := (s.Bytes + 3) / 4
-		b.WriteString(stMuted.Render("COST   ") + stValue.Render(fmt.Sprintf("%s tok", comma(toks))) +
-			stMuted.Render(fmt.Sprintf(" (%sB)", comma(s.Bytes))) + "\n")
+		catalog := catalogCostOf(s)
+		body := (s.Bytes + 3) / 4
+		b.WriteString(stMuted.Render("CATALOG ") + stValue.Render(comma(catalog)+" tok") +
+			stMuted.Render("  per session start") + "\n")
+		b.WriteString(stMuted.Render("BODY    ") + stSub.Render(comma(body)+" tok") +
+			stMuted.Render("  only when invoked") + "\n")
 		if len(s.Global) > 0 {
 			b.WriteString(stMuted.Render("LINKED ") + stSub.Render(fmt.Sprintf("%d agent roots", len(s.Global))) + "\n")
 			maxShow := max(innerH-7, 2)
@@ -339,6 +346,63 @@ func (m model) inspector(w, innerH int) string {
 		b.WriteString(stMuted.Render("CALLS  ") + stValue.Render(comma(total)) + "\n")
 		b.WriteString(stMuted.Render("SKILLS ") + stValue.Render(fmt.Sprint(len(m.usage.Counts))) + "\n\n")
 		b.WriteString(stMuted.Render(wrapText("Counts explicit skill tool invocations across DSH, Claude, and OMP logs.", w)))
+
+	case vSession:
+		names := make([]string, 0, len(m.preview.Agents))
+		for n := range m.preview.Agents {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			return stMuted.Render("Press u to load the session preview")
+		}
+		a := m.preview.Agents[names[min(m.cursor, len(names)-1)]]
+		b.WriteString(stTitle.Render(names[min(m.cursor, len(names)-1)]) + "\n")
+		b.WriteString(softPill("catalog only at start", cMint, cMintBg) + "\n\n")
+		mcp := 0
+		if a.MCP != nil {
+			mcp = a.MCP.Tokens
+		}
+		b.WriteString(stMuted.Render("SKILL LINES ") + stValue.Render(comma(a.CatalogTokens-mcp)+" tok") + "\n")
+		b.WriteString(stMuted.Render("MCP SCHEMA  ") + stValue.Render(comma(mcp)+" tok") + "\n")
+		b.WriteString(stMuted.Render("TOTAL       ") + stValue.Render(comma(a.CatalogTokens)+" tok") + "\n\n")
+		b.WriteString(stMuted.Render(wrapText("Sent once at chat start, then reused from cache on every following turn.", w)))
+
+	case vVersions:
+		names := m.orderedVersions()
+		if len(names) == 0 {
+			return stMuted.Render("Press r to check upstream")
+		}
+		n := names[min(m.cursor, len(names)-1)]
+		it := m.versions.Items[n]
+		b.WriteString(stTitle.Render(truncate(n, w)) + "\n")
+		switch it.Status {
+		case "current":
+			b.WriteString(pill("current", cMint, cMintBg))
+		case "outdated":
+			b.WriteString(pill("outdated", cRose, cRoseBg))
+		default:
+			b.WriteString(pill(it.Status, cAmber, cAmberBg))
+		}
+		b.WriteString("\n\n")
+		src := "-"
+		if it.Source != nil {
+			src = *it.Source
+		}
+		b.WriteString(stMuted.Render("SOURCE ") + stSub.Render(truncate(src, max(w-8, 10))) + "\n")
+		if it.Pinned != "" || it.Head != "" {
+			if it.Pinned != "" {
+				b.WriteString(stMuted.Render("PINNED ") + stSub.Render(it.Pinned) + "\n")
+			}
+			if it.Head != "" {
+				b.WriteString(stMuted.Render("HEAD   ") + stSub.Render(it.Head) + "\n")
+			}
+		}
+		if it.Note != "" {
+			b.WriteString("\n" + stMuted.Render(wrapText(it.Note, w)) + "\n")
+		}
+		b.WriteString("\n" + stRule.Render(strings.Repeat("─", w)) + "\n")
+		b.WriteString(stMuted.Render(wrapText("Upstream is checked through the GitHub API and cached for 6 hours. Press r to force a recheck.", w)))
 
 	case vHelp:
 		b.WriteString(stTitle.Render("Storage & engine") + "\n\n")
@@ -424,7 +488,15 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 			"space toggle   ! always   j/k move   tab view   1-5 jump   q quit"
 	case vUsage:
 		return "skill usage", m.usage.Window + " · skill tool calls", "", m.usageBody(contentW, innerH),
-			"j/k move   u rescan   tab view   1-5 jump   q quit"
+			"j/k move   u rescan   tab view   1-7 jump   q quit"
+	case vSession:
+		return "session preview", "what each agent sends at chat start", "", m.sessionBody(contentW, innerH),
+			"j/k agent   u refresh   tab view   1-7 jump   q quit"
+	case vVersions:
+		v := m.versions
+		return "skill versions", fmt.Sprintf("%d current · %d outdated", v.Counts["current"], v.Counts["outdated"]),
+			"", m.versionsBody(contentW, innerH),
+			"j/k move   r recheck upstream   tab view   1-7 jump   q quit"
 	}
 	body, br := m.skillBody(contentW, innerH)
 	rows := m.visible()
@@ -481,9 +553,9 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 	hdr := "    " + padRight("STATUS", badgeW-1) + " " + padRight("SKILL", nameW)
 	if barW > 0 {
-		hdr += " " + padRight("SIZE", barW+1+tokW)
+		hdr += " " + padRight("COST", barW+1+tokW)
 	} else {
-		hdr += " " + fmt.Sprintf("%*s", tokW, "SIZE")
+		hdr += " " + fmt.Sprintf("%*s", tokW, "COST")
 	}
 
 	var b strings.Builder
@@ -532,7 +604,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			nameCell = ns.Render(label)
 		}
 
-		toks := (s.Bytes + 3) / 4
+		toks := catalogCostOf(s)
 		tokFg := cMuted
 		if selected {
 			tokFg = cText
@@ -838,11 +910,228 @@ func wrapText(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+
+// sessionBody shows what each agent sends when a chat starts: catalog lines plus
+// MCP schema, with the per-skill breakdown for the selected agent.
+func (m model) sessionBody(contentW, innerH int) string {
+	if len(m.preview.Agents) == 0 {
+		return "\n" + stSub.Render("No preview data. Press u to refresh.")
+	}
+	names := make([]string, 0, len(m.preview.Agents))
+	for n := range m.preview.Agents {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+
+	maxTotal := 1
+	for _, n := range names {
+		if t := m.preview.Agents[n].CatalogTokens; t > maxTotal {
+			maxTotal = t
+		}
+	}
+
+	hdr := "   " + padRight("AGENT", 12) + " " + padRight("SKILLS", 7) + " " + "SESSION COST"
+	var b strings.Builder
+	b.WriteString(stMuted.Render(hdr) + "\n")
+	b.WriteString(stRule.Render(strings.Repeat("─", contentW)) + "\n")
+
+	sel := 0
+	for i, n := range names {
+		a := m.preview.Agents[n]
+		selected := m.cursor == i && m.focus == fMain
+		if selected {
+			sel = i
+		}
+		rowBg := cCanvas
+		if selected {
+			rowBg = cRowSel
+		}
+		sp := lipgloss.NewStyle().Background(rowBg).Render(" ")
+		cur := lipgloss.NewStyle().Background(rowBg).Render("  ")
+		if selected {
+			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
+		}
+		ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
+		if selected {
+			ns = ns.Bold(true)
+		}
+		mcp := 0
+		if a.MCP != nil {
+			mcp = a.MCP.Tokens
+		}
+		barW := min(max(contentW-46, 8), 18)
+		meter := barOn(a.CatalogTokens, maxTotal, barW, cMint, rowBg)
+		inner := cur + ns.Render(padRight(n, 12)) + sp +
+			lipgloss.NewStyle().Foreground(cSubtext).Background(rowBg).Render(fmt.Sprintf("%5d", len(a.Skills))) + sp +
+			meter + sp + lipgloss.NewStyle().Foreground(cText).Background(rowBg).Render(comma(a.CatalogTokens)+" tok")
+		if mcp > 0 {
+			inner += sp + rowPill("mcp "+humanTokens(mcp), cAmber, cAmberBg, rowBg, false)
+		}
+		if selected {
+			b.WriteString(selectedRow(inner, contentW) + "\n")
+		} else {
+			b.WriteString(" " + inner + "\n")
+		}
+	}
+
+	// Detail for the highlighted agent: why the number is what it is.
+	if len(names) > 0 {
+		n := names[min(sel, len(names)-1)]
+		a := m.preview.Agents[n]
+		b.WriteString("\n" + stMuted.Render(strings.Repeat("─", contentW)) + "\n")
+		mcp := 0
+		if a.MCP != nil {
+			mcp = a.MCP.Tokens
+		}
+		bodyTok := a.BodyTokensIfAllLoaded
+		if bodyTok > 0 {
+			b.WriteString(stMuted.Render("Bodies load only when invoked: ") +
+				stValue.Render(comma(bodyTok)) + stMuted.Render(" tok if every skill were read") + "\n")
+		}
+		if a.MCP != nil {
+			note := ""
+			if !a.MCP.Measured {
+				note = stAmberWarn("  " + a.MCP.Note)
+			}
+			b.WriteString(stMuted.Render("MCP schema: ") + stValue.Render(comma(mcp)) +
+				stMuted.Render(fmt.Sprintf(" tok across %d servers", a.MCP.Enabled)) + note + "\n")
+			parts := make([]string, 0, len(a.MCP.Servers))
+			for _, s := range a.MCP.Servers {
+				parts = append(parts, s.Name+" "+humanTokens(s.Tokens))
+			}
+			b.WriteString(stSub.Render("  " + strings.Join(parts, " · ")) + "\n")
+		}
+		shown := max(innerH-10, 3)
+		for i, s := range a.Skills {
+			if i >= shown {
+				b.WriteString(stMuted.Render(fmt.Sprintf("  +%d more", len(a.Skills)-i)) + "\n")
+				break
+			}
+			b.WriteString("  " + stSub.Render(padRight(s.Name, 24)) +
+				stMuted.Render(padRight(s.Root, 24)) +
+				stSub.Render(fmt.Sprintf("%4d tok", s.Catalog)) + "\n")
+		}
+	}
+	return b.String()
+}
+
+func stAmberWarn(s string) string {
+	return lipgloss.NewStyle().Foreground(cAmber).Render(s)
+}
+
+// orderedVersions returns skill names ranked outdated first, so the list and the
+// inspector always describe the same row.
+func (m model) orderedVersions() []string {
+	names := make([]string, 0, len(m.versions.Items))
+	for n := range m.versions.Items {
+		names = append(names, n)
+	}
+	rank := func(n string) int {
+		switch m.versions.Items[n].Status {
+		case "outdated":
+			return 0
+		case "unpinned", "unknown", "untracked":
+			return 1
+		case "local-only":
+			return 2
+		}
+		return 3
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if rank(names[i]) != rank(names[j]) {
+			return rank(names[i]) < rank(names[j])
+		}
+		return names[i] < names[j]
+	})
+	return names
+}
+
+// versionsBody lists library skills that no longer match their source repo.
+func (m model) versionsBody(contentW, innerH int) string {
+	if len(m.versions.Items) == 0 {
+		return "\n" + stSub.Render("No version data. Press r to check upstream.")
+	}
+	names := m.orderedVersions()
+
+	hdr := "   " + padRight("SKILL", 26) + " " + padRight("STATUS", 10) + " " + "SOURCE"
+	var b strings.Builder
+	b.WriteString(stMuted.Render(hdr) + "\n")
+	b.WriteString(stRule.Render(strings.Repeat("─", contentW)) + "\n")
+
+	limit := max(innerH-2, 3)
+	for i := 0; i < min(len(names), limit); i++ {
+		n := names[i]
+		it := m.versions.Items[n]
+		selected := i == m.cursor && m.focus == fMain
+		rowBg := cCanvas
+		if selected {
+			rowBg = cRowSel
+		}
+		sp := lipgloss.NewStyle().Background(rowBg).Render(" ")
+		cur := lipgloss.NewStyle().Background(rowBg).Render("  ")
+		if selected {
+			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
+		}
+
+		var pillStr string
+		switch it.Status {
+		case "current":
+			pillStr = rowPill("current", cMint, cMintBg, rowBg, true)
+		case "outdated":
+			pillStr = rowPill("outdated", cRose, cRoseBg, rowBg, true)
+		case "unpinned":
+			pillStr = rowPill("unpinned", cAmber, cAmberBg, rowBg, true)
+		case "local-only":
+			pillStr = rowPill("local", cOffFg, cOffBg, rowBg, false)
+		default:
+			pillStr = rowPill(it.Status, cOffFg, cOffBg, rowBg, false)
+		}
+
+		ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
+		if selected {
+			ns = ns.Bold(true)
+		} else if it.Status == "current" {
+			ns = ns.Foreground(cSubtext)
+		}
+		src := "-"
+		if it.Source != nil {
+			src = *it.Source
+		}
+		shown := src
+		tail := ""
+		if pad := max(contentW-4-26-10-2, 12); lipgloss.Width(shown) > pad {
+			shown = truncate(shown, pad)
+		} else if it.Note != "" && it.Status != "current" {
+			tail = "  " + stMuted.Render(truncate(it.Note, max(contentW-4-26-10-2-lipgloss.Width(shown)-2, 8)))
+		}
+		inner := cur + ns.Render(padRight(n, 26)) + sp + pillStr + sp +
+			lipgloss.NewStyle().Foreground(cSubtext).Background(rowBg).Render(shown) + tail
+		if selected {
+			b.WriteString(selectedRow(inner, contentW) + "\n")
+		} else {
+			b.WriteString(" " + inner + "\n")
+		}
+	}
+	if len(names) > limit {
+		b.WriteString(stMuted.Render(fmt.Sprintf("  +%d more (resize or filter)", len(names)-limit)) + "\n")
+	}
+	return b.String()
+}
+
 func usageCountLabel(u Usage) string {
 	if len(u.Counts) == 0 {
 		return "30d"
 	}
 	return fmt.Sprint(len(u.Counts))
+}
+
+// catalogCostOf returns the tokens a skill costs in the catalog line an agent is
+// sent at session start. Falls back to a byte estimate before the preview loads.
+func catalogCostOf(s Skill) int {
+	if s.CatalogTokens > 0 {
+		return s.CatalogTokens
+	}
+	return (s.Bytes + 3) / 4
 }
 
 func stateLabel(s string) string {

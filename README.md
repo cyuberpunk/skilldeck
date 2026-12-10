@@ -57,6 +57,16 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
       <img src="docs/shots/help.png" alt="Help view" width="440"/>
     </td>
   </tr>
+  <tr>
+    <td align="center">
+      <b>Session Cost Preview</b><br/>
+      <img src="docs/shots/session.png" alt="Session preview" width="440"/>
+    </td>
+    <td align="center">
+      <b>Upstream Version Check</b><br/>
+      <img src="docs/shots/versions.png" alt="Versions" width="440"/>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -69,6 +79,8 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
 - **Always-on whitelist (`!`):** Pin critical skills and MCP servers so they survive every profile switch and refuse accidental disable.
 - **MCP cost visibility:** Reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt token costs from recent DSH transcripts (`mcp measure`).
 - **Real usage tracking:** Scans DSH (`.jsonl.zstd`), Claude Code (`.jsonl`), and OMP (`.jsonl`) transcripts with incremental per-file caching (~0.2s warm).
+- **Session cost preview:** Shows what every agent sends at chat start (catalog lines plus MCP schemas) separately from skill bodies that load only on invocation.
+- **Upstream version check:** Compares each library skill with the repository it came from and flags outdated, current, or unpinned, cached for 6 hours.
 - **Scriptable & agent-friendly:** Non-interactive `--print`, `--json`, `--color`, and `--profile` flags work without a TTY.
 - **Safe by default:** Never deletes or overwrites real directories, rejects path traversal names, and writes state files atomically with `0600` permissions.
 
@@ -196,6 +208,116 @@ python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
 python3 "$ENGINE" audit
 ```
 
+---
+
+## How to use skilldeck
+
+### Activate a skill globally
+
+A global skill loads in every session of the agent it is linked into.
+
+    skilldeck                     # press 1 for Skills, move with j/k
+    space                         # toggle global on/off (asks y/n)
+
+Or from a shell:
+
+    ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
+    python3 "$ENGINE" global rust-testing on
+    python3 "$ENGINE" global rust-testing off
+
+Global writes a symlink into every agent home it supports: \`~/.dsh/skills\`, \`~/.claude/skills\`, \`~/.config/opencode/skills\`, \`~/.omp/agent/skills\`, \`.pi/agent/skills\`, \`~/.codex/skills\`. The skill stays off until you turn it on again.
+
+### Activate a skill for one project only
+
+A project skill loads only when the agent runs inside that repository.
+
+    cd ~/project/my-app
+    skilldeck                      # press a on a skill to attach
+    skilldeck --repo ~/project/my-app
+
+Or:
+
+    python3 "$ENGINE" attach spec-driven-development ~/project/my-app
+    python3 "$ENGINE" detach spec-driven-development ~/project/my-app
+
+Attach writes \`.agents/skills/<name>\` and \`.claude/skills/<name>\` in that repo. Detach removes only symlinks the engine owns; it never deletes a real directory. Repos that already have \`.opencode/skills\`, \`.omp/skills\`, \`.pi/skills\`, or \`.codex/skills\` are linked too.
+
+### Use a profile instead of toggling one by one
+
+A profile is a named set of globals and project skills.
+
+    skilldeck --profile coding
+    python3 "$ENGINE" profile coding --repo ~/project/my-app
+    python3 "$ENGINE" profiles
+
+Applying a profile replaces the active global set: skills not listed stop loading. Whitelisted skills survive that replacement.
+
+### MCP servers
+
+    skilldeck                      # press 3 for MCP, space toggles (asks y/n)
+    python3 "$ENGINE" mcp list
+    python3 "$ENGINE" mcp measure
+    python3 "$ENGINE" mcp off DoopDesign
+
+A toggle writes \`~/.dsh/storages/mcp_manager.json\`. Restart DSH to apply it, because the running process mounted the old server set.
+
+\`mcp measure\` reads the newest DSH transcript, counts each server's tools, and caches the exact schema cost. Run it after adding or removing a server.
+
+### Estimated cost per session
+
+Press 5 for Session. Each row is one agent and the tokens it sends when a chat starts.
+
+| What | When it is sent | Rough size here |
+|---|---|---|
+| Skill catalog line (\`- name: description\`) | Once at chat start, reused from cache | ~104 tok per skill |
+| Skill body (whole SKILL.md) | Only when the skill is invoked | ~1.7k tok per skill |
+| MCP tool schemas | Once at chat start, per enabled server | ~16.7k tok for 2 servers |
+
+The Skills view now shows the catalog number, because that is what every session pays. The inspector shows both: \`CATALOG\` per session start, \`BODY\` only when invoked.
+
+To measure from a shell:
+
+    python3 "$ENGINE" preview --repo ~/project/franplus
+
+    agent      skills  catalog     mcp   total  bodies
+    dsh            13     1533   16652   18185   26448
+    claude         16     1787       0    1787   31951
+    opencode       40     4770       0    4770  151207
+
+Read it as: DSH sends 1,533 tokens of skill lines plus 16,652 tokens of MCP schemas, so ~18k before the first message. Claude sends 1,787. Bodies are the cost you would pay only if every listed skill were loaded in full.
+
+### Continuous chat
+
+The catalog and MCP schemas are part of the prompt prefix, sent once and then reused from the provider cache. A long conversation does not re-pay the catalog on every turn; it pays cache reads. What grows during a chat is the transcript, not the skill catalog.
+
+Two things still cost on every step:
+
+- A cache miss. Adding a server, changing the catalog, or switching model clears the prefix and the whole prefix is re-sent.
+- A body load. Invoking a skill inserts its full text into the transcript, and that text stays for the rest of the session.
+
+So the lever is what is enabled globally, not how long you talk.
+
+### Preview at session start
+
+Press 5. The list shows per agent: skill count, catalog cost, and MCP cost. Selecting an agent lists the exact skills it would see and where each one comes from (\`user:.dsh/skills\`, \`repo:.claude/skills\`). Agents differ: Claude reads \`~/.claude/skills\`, DSH reads \`~/.dsh/skills\` plus \`~/.agents/skills\`, OpenCode reads its own tree. The preview measures each file the agent would actually read, so the numbers are comparable.
+
+### Is a skill up to date?
+
+Press 6 for Versions. Every library skill is compared with the repository it was installed from.
+
+| Status | Meaning |
+|---|---|
+| \`current\` | Local file matches upstream at the pinned commit or HEAD |
+| \`outdated\` | Upstream moved, or the content hash differs |
+| \`unpinned\` | Installed without a commit and the lock has no repo path |
+| \`local\` | Not installed from a repository |
+| \`unknown\` | Upstream not reachable |
+
+    python3 "$ENGINE" versions
+    python3 "$ENGINE" versions --refresh
+    python3 "$ENGINE" versions --json
+
+Checks use the GitHub API against the recorded source and are cached for 6 hours, so opening the panel is instant after the first run. Press \`r\` to force a recheck.
 ---
 
 ## Profiles and whitelist
