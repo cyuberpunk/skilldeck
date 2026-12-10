@@ -564,40 +564,58 @@ func TestWorkspaceRailLayout(t *testing.T) {
 	}
 }
 
-func TestTreeGroupsSkillsByOwner(t *testing.T) {
+func TestTreeGroupsSkillsByCollection(t *testing.T) {
 	m := sample()
 	m.tree = true
 	m.skills = []Skill{
-		{Name: "a", Scope: "global", Owners: []string{"DSH", "Claude Code"}},
-		{Name: "b", Scope: "global", Owners: []string{"Claude Code"}},
-		{Name: "c", Scope: "off"},
+		{Name: "a", Scope: "global", Owner: "rewrite-rs/skills"},
+		{Name: "b", Scope: "global", Owner: "addyosmani/agent-skills"},
+		{Name: "c", Scope: "global", Owner: "addyosmani/agent-skills"},
+		{Name: "d", Scope: "off", Owner: "local (hand-written)"},
 	}
 	rows := m.skillRows()
 	var groups []string
-	skills := 0
+	children := map[string]int{}
+	var current string
 	for _, r := range rows {
 		if r.isGroup {
+			current = r.group
 			groups = append(groups, r.group)
 			continue
 		}
-		skills++
+		children[current]++
 	}
 	if len(groups) != 3 {
-		t.Fatalf("want 3 groups (two agents and not linked), got %v", groups)
+		t.Fatalf("want 3 collections, got %v", groups)
 	}
-	// a belongs to two owners, so it appears twice.
-	if skills != 4 {
-		t.Fatalf("want 4 skill rows, got %d", skills)
+	if groups[0] != "addyosmani/agent-skills" || groups[2] != "rewrite-rs/skills" {
+		t.Fatalf("groups should sort by name: %v", groups)
 	}
-	if groups[0] != "Claude Code" || groups[1] != "DSH" || groups[2] != "not linked" {
-		t.Fatalf("groups not sorted as expected: %v", groups)
+	if children["addyosmani/agent-skills"] != 2 {
+		t.Fatalf("collection should hold both of its skills, got %d", children["addyosmani/agent-skills"])
+	}
+	// Every group is followed by its own children only.
+	var order []string
+	for _, r := range rows {
+		if r.isGroup {
+			order = append(order, r.group)
+		} else {
+			order = append(order, "  "+r.skill.Name)
+		}
+	}
+	want := []string{"addyosmani/agent-skills", "  b", "  c", "local (hand-written)", "  d", "rewrite-rs/skills", "  a"}
+	if strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Fatalf("tree order = %v, want %v", order, want)
+	}
+	// Last child of a group carries the corner connector.
+	if !rows[2].last || !rows[6].last {
+		t.Fatalf("last child not marked: %+v", rows)
 	}
 }
-
 func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
 	m := sample()
 	m.tree = true
-	m.skills = []Skill{{Name: "a", Scope: "global", Owners: []string{"DSH"}}}
+	m.skills = []Skill{{Name: "a", Scope: "global", Owner: "mattpocock/skills"}}
 	before := len(m.skillRows())
 	m.cursor = 0 // the group header
 	m.toggleGroup()
@@ -617,7 +635,7 @@ func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
 func TestFlatModeHasNoGroups(t *testing.T) {
 	m := sample()
 	m.tree = false
-	m.skills = []Skill{{Name: "a", Scope: "global", Owners: []string{"DSH"}}}
+	m.skills = []Skill{{Name: "a", Scope: "global", Owner: "mattpocock/skills"}}
 	for _, r := range m.skillRows() {
 		if r.isGroup {
 			t.Fatalf("flat mode must not emit group rows")

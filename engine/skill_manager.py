@@ -27,6 +27,32 @@ GLOBAL_TARGETS = [".dsh/skills", ".claude/skills", ".config/opencode/skills",
 PROJECT_TARGETS = [".agents/skills", ".claude/skills", ".opencode/skills",
                    ".omp/skills", ".codex/skills", ".pi/skills", ".grok/skills"]
 
+# Groups are the collection a skill came from: "addyosmani/agent-skills",
+# "rewrite-rs/skills", and so on. Only sources whose repo name is opaque need a
+# friendlier label, so the rest use owner/repo verbatim.
+SOURCE_LABEL = {
+    "tersio/pstack": "pstack (Lauren)",
+    "obra/superpowers": "superpowers (obra)",
+}
+LOCAL_LABEL = "local (hand-written)"
+
+
+def skill_sources(home: Path) -> dict[str, tuple[str, str]]:
+    """name -> (source, owner label) from the skill lock, empty when unknown."""
+    p = home / ".agents/.skill-lock.json"
+    try:
+        entries = (json.loads(p.read_text()) or {}).get("skills", {})
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for name, ent in entries.items():
+        src = ent.get("source") or ""
+        if not src:
+            continue
+        out[name] = (src, SOURCE_LABEL.get(src, src))
+    return out
+
+
 # Which agent reads a given root. The tree view groups skills by these names.
 ROOT_OWNER = {
     ".dsh/skills": "DSH",
@@ -188,6 +214,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
 
     lib_root = os.path.realpath(library_root(home))
     whitelist = load_state(home)["whitelist"]["skills"]
+    sources = skill_sources(home)
     out = []
     for name in sorted(rows):
         r = rows[name]
@@ -213,6 +240,11 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
         # Owners drive the tree view: one entry per agent that reads this skill.
         owners = {ROOT_OWNER.get(t, t) for t in r["global"] + r["project"]}
         r["owners"] = sorted(owners)
+        # owner is the collection the skill was installed from: addyosmani,
+        # rewrite-rs, pstack, or local for hand-written skills.
+        source, label = sources.get(name, ("", LOCAL_LABEL))
+        r["source"] = source
+        r["owner"] = label
         r["whitelisted"] = name in whitelist
         owned_link = False
         # realpath both sides: on macOS /var resolves to /private/var, so a raw
