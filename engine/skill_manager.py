@@ -104,14 +104,25 @@ def save_state(home: Path, st: dict) -> None:
 
 # ---------------------------------------------------------------- scan
 
-def scan(home: Path) -> list[dict]:
-    """Return one row per skill name with its locations and load status."""
+def scan(home: Path, repo: Path | None = None) -> list[dict]:
+    """One row per skill with explicit scope.
+
+    scope answers the only question that matters: is this skill loaded right
+    now, and where?
+
+      global  linked into user-level agent roots, so every session pays it
+      project linked into this repository only
+      both    global and this repository
+      off     in the library but linked nowhere: installed, not loaded
+      orphan  linked into an agent root but no longer in the library
+    """
     rows: dict[str, dict] = {}
 
     def row(name: str) -> dict:
-        return rows.setdefault(name, {"name": name, "global": [], "pool": False,
-                                      "archived": False, "library": False,
-                                      "bytes": 0, "dangling": []})
+        return rows.setdefault(name, {"name": name, "global": [], "project": [],
+                                      "pool": False, "archived": False,
+                                      "library": False, "bytes": 0,
+                                      "dangling": []})
 
     lib = library_root(home)
     if lib.is_dir():
@@ -137,6 +148,22 @@ def scan(home: Path) -> list[dict]:
                 r["global"].append(t)
                 r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
 
+    if repo:
+        for t in project_targets(repo):
+            d = repo / t
+            if not d.is_dir():
+                continue
+            for p in sorted(d.iterdir()):
+                if p.name.startswith("."):
+                    continue
+                r = row(p.name)
+                if p.is_symlink() and not p.exists():
+                    if t not in r["dangling"]:
+                        r["dangling"].append(t)
+                    continue
+                if p.is_dir() and t not in r["project"]:
+                    r["project"].append(t)
+
     for name in list(rows):
         if (home / POOL / name).is_dir():
             rows[name]["pool"] = True
@@ -144,25 +171,31 @@ def scan(home: Path) -> list[dict]:
             rows[name]["archived"] = True
 
     lib_root = os.path.realpath(library_root(home))
+    whitelist = load_state(home)["whitelist"]["skills"]
     out = []
     for name in sorted(rows):
         r = rows[name]
-        status = ("global" if r["global"] else
-                  "archived" if r["archived"] else
-                  "pool" if r["pool"] else
-                  "dangling" if r["dangling"] else "project-only")
-        r["status"] = status
-        st_wl = load_state(home)["whitelist"]["skills"]
-        r["whitelisted"] = name in st_wl
-        # managed: this library owns it, or a target link points back into the library
-        managed = r["library"]
-        if not managed:
-            for t in r["global"]:
-                p = home / t / name
-                if p.is_symlink() and os.path.realpath(p).startswith(lib_root + os.sep):
-                    managed = True
-                    break
-        r["managed"] = managed
+        has_global, has_project = bool(r["global"]), bool(r["project"])
+        if has_global and has_project:
+            scope = "both"
+        elif has_global:
+            scope = "global"
+        elif has_project:
+            scope = "project"
+        elif r["archived"]:
+            scope = "archived"
+        elif r["pool"]:
+            scope = "pool"
+        elif r["dangling"]:
+            scope = "broken"
+        elif r["library"]:
+            scope = "off"
+        else:
+            scope = "orphan"
+        r["scope"] = scope
+        r["loaded"] = scope in ("global", "project", "both")
+        r["whitelisted"] = name in whitelist
+        r["managed"] = r["library"] or bool(r["global"]) or bool(r["project"])
         out.append(r)
     return out
 
@@ -274,6 +307,33 @@ def restore(home: Path, name: str) -> str:
     return f"restored {dst}"
 
 
+def repair(home: Path) -> list[str]:
+    """Repoint dangling links at the moved library, or report what cannot be fixed.
+
+    The library used to live at ~/.agents/skills, which was also a DSH load root.
+    Links created before the move still point there. When the same skill exists
+    under ~/.agents/library/skills, relink; otherwise leave it alone and say so.
+    """
+    lib = library_root(home)
+    old_lib = home / ".agents/skills"
+    done = []
+    for t in GLOBAL_TARGETS + PROJECT_TARGETS:
+        d = home / t
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if not (p.is_symlink() and not p.exists()):
+                continue
+            target = os.path.realpath(p) if p.exists() else os.path.join(os.path.dirname(p), os.readlink(p))
+            name = p.name
+            if (lib / name / "SKILL.md").is_file():
+                p.unlink()
+                os.symlink(lib / name, p)
+                done.append(f"relinked {p}")
+            else:
+                done.append(f"left {p} (no {name} in {lib.name}/{old_lib.name})")
+    return done
+
 def audit(home: Path) -> list[str]:
     bad = []
     for root in [home / t for t in GLOBAL_TARGETS + PROJECT_TARGETS]:
@@ -366,7 +426,7 @@ def profile_apply(home: Path, name: str, repo: Path | None, include_global: bool
         # Switching profiles replaces the global set, except for whitelisted
         # skills: those survive every switch by design.
         keep = set(prof["global"]) | set(wl["skills"])
-        for row in scan(home):
+        for row in scan(home, repo):
             if row["global"] and row["name"] not in keep:
                 done += set_global(home, row["name"], False)
         for n in sorted(set(prof["global"]) | set(wl["skills"])):
@@ -645,6 +705,13 @@ def preview_cmd(home: Path, repo: Path) -> dict:
     return _session_module().preview(home, repo)
 
 
+def agents_cmd(home: Path, repo: Path) -> dict:
+    """Detect installed agents and what they load."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agents as ag
+    return ag.detect(home, repo)
+
+
 def versions_cmd(home: Path, refresh: bool) -> dict:
     st = load_state(home)
     res = _session_module().versions(home, st, refresh=refresh)
@@ -673,6 +740,9 @@ def main(argv=None) -> int:
     sc = sub.add_parser("scan")
     sc.add_argument("--json", action="store_true")
     sc.add_argument("--managed", action="store_true")
+    sc.add_argument("--repo", default=None, help="also report project links in this repo")
+    sc.add_argument("--scope", default=None,
+                    choices=["global", "project", "both", "off", "pool", "archived", "broken", "orphan"])
     for c in ("attach", "detach"):
         p = sub.add_parser(c)
         p.add_argument("name")
@@ -682,11 +752,17 @@ def main(argv=None) -> int:
     g.add_argument("state", choices=["on", "off"])
     for c in ("archive", "restore"):
         sub.add_parser(c).add_argument("name")
+    rp = sub.add_parser("repair")
+    rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
 
     pv = sub.add_parser("preview")
     pv.add_argument("--repo", default=".")
     pv.add_argument("--json", action="store_true", dest="json")
+
+    ag = sub.add_parser("agents")
+    ag.add_argument("--repo", default=".")
+    ag.add_argument("--json", action="store_true", dest="json")
 
     vs = sub.add_parser("versions")
     vs.add_argument("--refresh", action="store_true")
@@ -725,14 +801,17 @@ def main(argv=None) -> int:
     home = Path(a.home)
 
     if a.cmd == "scan":
-        rows = scan(home)
+        rows = scan(home, Path(a.repo).resolve() if a.repo else None)
         if a.managed:
             rows = [r for r in rows if r["managed"]]
+        if a.scope:
+            rows = [r for r in rows if r["scope"] == a.scope]
         if a.json:
             print(json.dumps(rows, indent=2))
         else:
             for r in rows:
-                print(f"{r['status']:<12} {r['name']:<32} {r['bytes']:>7}B")
+                print(f"{r['scope']:<9} {r['name']:<32} {r['bytes']:>7}B  "
+                      f"global={len(r['global'])} project={len(r['project'])}")
     elif a.cmd == "attach":
         print("\n".join(attach(home, a.name, Path(a.repo).resolve())))
     elif a.cmd == "detach":
@@ -746,6 +825,17 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "repair":
+        if a.yes:
+            print("\n".join(repair(home)))
+        else:
+            bad = audit(home)
+            if not bad:
+                print("no dangling links")
+            else:
+                print(f"{len(bad)} dangling links; rerun with --yes to relink those present in the library")
+                for p in bad[:10]:
+                    print("  " + p)
     elif a.cmd == "preview":
         res = preview_cmd(home, Path(a.repo).resolve())
         if a.json:
@@ -757,6 +847,15 @@ def main(argv=None) -> int:
                 print(f"{agent:10} {len(d['skills']):6} {d['catalogTokens']-mcp:8} {mcp:7} "
                       f"{d['catalogTokens']:7} {d['bodyTokensIfAllLoaded']:7}")
             print("\n" + res["note"])
+    elif a.cmd == "agents":
+        res = agents_cmd(home, Path(a.repo).resolve())
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"{'agent':16} {'manager':8} {'skills':>6} {'mcp':>4} version")
+            for r in res["agents"]:
+                print(f"{r['name']:16} {r['manager']:8} {r['skills']:6} {r['mcp']:4} {r['version'][:32]}")
+            print(f"\n{res['total']} agents installed")
     elif a.cmd == "versions":
         res = versions_cmd(home, a.refresh)
         if a.json:

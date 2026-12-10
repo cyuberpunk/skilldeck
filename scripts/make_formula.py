@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-ENGINE_FILES = ("skill_manager.py", "session.py")
+ENGINE_FILES = ("skill_manager.py", "session.py", "agents.py")
 
 
 def gh(*args, check=True):

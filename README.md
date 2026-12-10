@@ -67,6 +67,16 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
       <img src="docs/shots/versions.png" alt="Versions" width="440"/>
     </td>
   </tr>
+  <tr>
+    <td align="center">
+      <b>Installed Agents</b><br/>
+      <img src="docs/shots/agents.png" alt="Agents" width="440"/>
+    </td>
+    <td align="center">
+      <b>Skills That Do Not Load</b><br/>
+      <img src="docs/shots/idle.png" alt="Off scope" width="440"/>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -161,9 +171,10 @@ skilldeck --profile design --repo ~/project/landing-page
 | `j` / `k` or `↑` / `↓` | Move cursor |
 | `g` / `G` | Jump to first / last row |
 | `Tab` / `Shift+Tab` | Cycle views smoothly |
-| `1`–`5` or `s` `p` `m` `u` `?` | Jump directly to Skills, Profiles, MCP, Usage, Help |
+| `1`-`8` | Jump to Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
+| `f` | Cycle the scope filter: all, loaded, global, project, both, off |
 | `h` / `l` or `←` / `→` | Switch focus between left `workspace` rail and main panel |
-| `/` | Live filter skills by name or status (`Esc` resets) |
+| `/` | Filter skills by name (`Esc` resets) |
 | `Space` | Toggle global skill on/off or toggle MCP server (confirms `y/n`) |
 | `!` | Pin or unpin item in the always-on whitelist |
 | `a` / `d` | Attach / detach skill in the current repository |
@@ -320,7 +331,57 @@ Press 6 for Versions. Every library skill is compared with the repository it was
 Checks use the GitHub API against the recorded source and are cached for 6 hours, so opening the panel is instant after the first run. Press \`r\` to force a recheck.
 ---
 
+### Which skills are actually loading
+
+The Skills panel answers that directly. Every row carries one pill:
+
+| Pill | Meaning |
+|---|---|
+| `ON global` | linked into the user-level roots of every agent, so every session pays it |
+| `ON proj` | linked only into a client skill root that exists in this repository |
+| `ON both` | global and this repository |
+| `OFF` | sits in `~/.agents/library/skills`, linked nowhere, never loads |
+| `BROKEN` | a link points at a directory that no longer exists |
+
+A skill can be listed in the library and still be `OFF`. That is the normal state for most of a large library: installed, curated, and deliberately not loaded.
+
+Press `f` to cycle the scope filter: all, loaded, global, project, both, off. The active filter shows as a chip next to the tabs, and the panel title reads `scope global · 55 on · 11 off · 49 shown`. From a shell:
+
+    skilldeck --print skills --scope loaded
+    skilldeck --print skills --scope off
+    python3 "$ENGINE" scan --repo ~/project/app --scope project
+
+### Which agents are installed
+
+Press 7 for Agents. Only agents detected on this machine appear, so the page never lists a provider you do not run.
+
+| Column | Meaning |
+|---|---|
+| `AGENT` | canonical name |
+| `MANAGER` | who installed the binary: `mise`, `npm`, `pnpm`, `yarn`, `bun`, `brew`, or `local` |
+| `SKILLS` | skills that agent reads right now, user roots plus this repo |
+| `VERSION` | first line of `<binary> --version` |
+
+Detection combines `PATH` lookups with config directories (`~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.omp`, `~/.pi`, `~/.grok`, `~/.devin`, `~/.cursor`, `~/.gemini`, `~/.dsh`). An agent with a config directory but no binary still appears, and its inspector says so. From a shell:
+
+    python3 "$ENGINE" agents --repo ~/project/app
+    python3 "$ENGINE" agents --json | jq '.agents[] | {name, manager, skills, mcp}'
+
+### Repair links after moving the library
+
+Moving the library leaves symlinks pointing at the old path. Audit them, then relink the ones whose skill still exists:
+
+    python3 "$ENGINE" audit
+    python3 "$ENGINE" repair          # report only
+    python3 "$ENGINE" repair --yes    # relink what the library still has
+
+Links to skills that are no longer in the library are left untouched and reported.
+
+---
+
 ## Profiles and whitelist
+## Profiles and whitelist
+
 
 Profiles live in `~/.agents/skill-profiles/<name>.json`:
 

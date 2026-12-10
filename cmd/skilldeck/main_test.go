@@ -30,7 +30,10 @@ func sample() model {
 		search:   ti,
 		width:    100,
 		height:   30,
-		skills:   []Skill{{Name: "alpha", Status: "global", Global: []string{".dsh/skills"}}, {Name: "beta", Status: "project-only"}},
+		skills: []Skill{
+			{Name: "alpha", Scope: "global", Loaded: true, Global: []string{".dsh/skills"}},
+			{Name: "beta", Scope: "off", Loaded: false},
+		},
 		mcp:      []MCPRow{{Name: "srv", Enabled: true}},
 		usage:    Usage{Window: "30d", Counts: map[string]int{"alpha": 3}},
 		profiles: []Profile{{Name: "coding", Description: "rust"}},
@@ -127,12 +130,16 @@ func TestFilterNarrowsAndResetsCursor(t *testing.T) {
 
 func TestScanJSONIsList(t *testing.T) {
 	var data []Skill
-	in := `[{"name":"a","status":"global","global":[".dsh/skills"],"bytes":12},{"name":"b","status":"dangling","global":[],"bytes":0}]`
+	in := `[{"name":"a","scope":"global","loaded":true,"global":[".dsh/skills"],"bytes":12},` +
+		`{"name":"b","scope":"broken","loaded":false,"global":[],"bytes":0}]`
 	if err := json.Unmarshal([]byte(in), &data); err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
-	if len(data) != 2 || data[0].Name != "a" || data[1].Status != "dangling" {
+	if len(data) != 2 || data[0].Name != "a" || data[1].Scope != "broken" {
 		t.Fatalf("unexpected rows: %+v", data)
+	}
+	if !data[0].Loaded || data[1].Loaded {
+		t.Fatalf("loaded flag not parsed: %+v", data)
 	}
 }
 
@@ -287,5 +294,70 @@ func TestVersionBodyListsOutdatedFirst(t *testing.T) {
 	out := m.View()
 	if i, j := strings.Index(out, "zzz-outdated"), strings.Index(out, "aaa-current"); i < 0 || j < 0 || i > j {
 		t.Fatalf("outdated should sort first: outdated@%d current@%d", i, j)
+	}
+}
+
+func TestScopeFilterNarrowsRows(t *testing.T) {
+	m := sample()
+	m.skills = []Skill{
+		{Name: "on-global", Scope: "global", Loaded: true},
+		{Name: "on-project", Scope: "project", Loaded: true},
+		{Name: "idle", Scope: "off", Loaded: false},
+	}
+	m.scope = "loaded"
+	if got := m.visible(); len(got) != 2 {
+		t.Fatalf("loaded should keep 2 rows, got %d", len(got))
+	}
+	m.scope = "off"
+	if got := m.visible(); len(got) != 1 || got[0].Name != "idle" {
+		t.Fatalf("off should keep only idle, got %+v", got)
+	}
+	m.scope = "global"
+	if got := m.visible(); len(got) != 1 || got[0].Name != "on-global" {
+		t.Fatalf("global should keep one row, got %+v", got)
+	}
+}
+
+func TestCycleScopeReachesEveryFilter(t *testing.T) {
+	m := sample()
+	seen := map[string]bool{}
+	for i := 0; i < len(scopeFilters); i++ {
+		m.cycleScope()
+		seen[m.scope] = true
+	}
+	if len(seen) != len(scopeFilters) {
+		t.Fatalf("cycle visited %d of %d filters: %v", len(seen), len(scopeFilters), seen)
+	}
+	if m.scope != "" {
+		t.Fatalf("cycle should return to no filter, got %q", m.scope)
+	}
+}
+
+func TestAgentsViewListsInstalledOnly(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 36
+	m.v = vAgents
+	m.agents = AgentList{
+		Agents: []AgentRow{
+			{Name: "DSH", Manager: "mise", Skills: 13, MCP: 2, Version: "0.2.1"},
+			{Name: "Claude Code", Manager: "local", Skills: 16},
+		},
+		Total: 2,
+	}
+	out := m.View()
+	for _, want := range []string{"DSH", "Claude Code", "mise", "installed agents"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("agents view missing %q", want)
+		}
+	}
+}
+
+func TestScopeLabelsSeparateOnFromOff(t *testing.T) {
+	for scope, want := range map[string]string{
+		"global": "ON global", "project": "ON proj", "both": "ON both", "off": "OFF",
+	} {
+		if got := scopeLabel(scope); got != want {
+			t.Fatalf("scopeLabel(%q) = %q, want %q", scope, got, want)
+		}
 	}
 }

@@ -18,12 +18,30 @@ import (
 )
 
 type Skill struct {
-	Name         string   `json:"name"`
-	Status       string   `json:"status"`
-	Global       []string `json:"global"`
-	Bytes        int      `json:"bytes"`
-	Whitelisted  bool     `json:"whitelisted"`
-	CatalogTokens int     `json:"catalogTokens,omitempty"`
+	Name          string   `json:"name"`
+	Scope         string   `json:"scope"`
+	Loaded        bool     `json:"loaded"`
+	Global        []string `json:"global"`
+	Project       []string `json:"project"`
+	Bytes         int      `json:"bytes"`
+	Whitelisted   bool     `json:"whitelisted"`
+	CatalogTokens int      `json:"catalogTokens,omitempty"`
+}
+
+// AgentRow is one installed agent and what it loads right now.
+type AgentRow struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Binary  string `json:"binary"`
+	Manager string `json:"manager"`
+	Version string `json:"version"`
+	Skills  int    `json:"skills"`
+	MCP     int    `json:"mcp"`
+}
+
+type AgentList struct {
+	Agents []AgentRow `json:"agents"`
+	Total  int        `json:"total"`
 }
 
 // Whitelist is the always-on set, immune to profile switches.
@@ -62,6 +80,7 @@ const (
 	vUsage
 	vSession
 	vVersions
+	vAgents
 	vHelp
 )
 
@@ -138,6 +157,8 @@ type model struct {
 	white    Whitelist
 	preview  SessionPreview
 	versions SkillVersions
+	agents   AgentList
+	scope    string // "", "global", "project", "both", "off" */
 	vcursor  int
 
 	cursor int
@@ -176,6 +197,20 @@ func (m *model) reloadAll() {
 	m.loadCachedUsage()
 	m.reloadPreview()
 	m.reloadVersions(false)
+	m.reloadAgents()
+}
+
+// reloadAgents lists the coding agents actually installed on this machine.
+func (m *model) reloadAgents() {
+	out, err := run(m.engine, "agents", "--json", "--repo", m.repo)
+	if err != nil {
+		return
+	}
+	var a AgentList
+	if err := json.Unmarshal([]byte(out), &a); err != nil {
+		return
+	}
+	m.agents = a
 }
 
 // reloadPreview asks the engine what each agent would send at session start.
@@ -245,7 +280,7 @@ func (m *model) loadCachedUsage() {
 }
 
 func (m *model) reloadSkills() {
-	out, err := run(m.engine, "scan", "--json", "--managed")
+	out, err := run(m.engine, "scan", "--json", "--managed", "--repo", m.repo)
 	if err != nil {
 		m.err = err
 		return
@@ -330,18 +365,38 @@ func (m *model) loadUsage() {
 	m.usage = u
 }
 
+// visible applies the scope filter and then the text filter.
 func (m *model) visible() []Skill {
-	if m.filter == "" {
-		return m.skills
-	}
-	q := strings.ToLower(m.filter)
 	out := make([]Skill, 0, len(m.skills))
 	for _, s := range m.skills {
-		if strings.Contains(strings.ToLower(s.Name+" "+s.Status), q) {
-			out = append(out, s)
+		if m.scope != "" && !scopeMatches(s.Scope, m.scope) {
+			continue
+		}
+		out = append(out, s)
+	}
+	if m.filter == "" {
+		return out
+	}
+	q := strings.ToLower(m.filter)
+	kept := make([]Skill, 0, len(out))
+	for _, s := range out {
+		if strings.Contains(strings.ToLower(s.Name+" "+s.Scope), q) {
+			kept = append(kept, s)
 		}
 	}
-	return out
+	return kept
+}
+
+// scopeMatches keeps a skill visible for a scope filter. "loaded" groups every
+// scope that puts the skill into a prompt, which is what people mean by active.
+func scopeMatches(skill, want string) bool {
+	switch want {
+	case "loaded", "active":
+		return skill == "global" || skill == "project" || skill == "both"
+	case "off", "inactive":
+		return skill == "off" || skill == "archived"
+	}
+	return skill == want
 }
 
 func (m *model) clamp() {
@@ -390,6 +445,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg.String())
 	}
 	return m, nil
+}
+
+// scopeFilters is the cycle order for the f key. "loaded" is the question
+// people actually ask: which skills are in my prompts right now.
+var scopeFilters = []string{"", "loaded", "global", "project", "both", "off"}
+
+func (m *model) cycleScope() {
+	for i, s := range scopeFilters {
+		if s == m.scope {
+			m.scope = scopeFilters[(i+1)%len(scopeFilters)]
+			m.cursor = 0
+			m.offset = 0
+			return
+		}
+	}
+	m.scope = ""
 }
 
 func (m *model) switchView(target view) {
@@ -450,8 +521,14 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "6", "v":
 		m.switchView(vVersions)
 		return m, nil
-	case "7":
+	case "7", "A":
+		m.switchView(vAgents)
+		return m, nil
+	case "8":
 		m.switchView(vHelp)
+		return m, nil
+	case "f":
+		m.cycleScope()
 		return m, nil
 	case "h", "left":
 		if m.width >= 116 {
@@ -576,6 +653,8 @@ func (m *model) listLen() int {
 		return len(m.preview.Agents)
 	case vVersions:
 		return len(m.versions.Items)
+	case vAgents:
+		return len(m.agents.Agents)
 	}
 	return len(m.visible())
 }
@@ -693,6 +772,7 @@ func main() {
 	engine := resolveEngine()
 	repo := "."
 	profile := ""
+	scopeFlag := ""
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -718,6 +798,11 @@ func main() {
 			jsonOut = true
 		case "--color":
 			colorOut = true
+		case "--scope":
+			if i+1 < len(args) {
+				scopeFlag = args[i+1]
+				i++
+			}
 		case "-v", "--version":
 			fmt.Printf("skilldeck %s (%s, %s)\n", version, commit, date)
 			return
@@ -753,6 +838,9 @@ func main() {
 	m.msg = ""
 
 	// Non-interactive path: agents and scripts cannot attach to a TTY.
+	if scopeFlag != "" {
+		m.scope = scopeFlag
+	}
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {
@@ -762,6 +850,8 @@ func main() {
 			m.reloadPreview()
 		case vVersions:
 			m.reloadVersions(false)
+		case vAgents:
+			m.reloadAgents()
 		}
 		switch {
 		case jsonOut:
@@ -776,6 +866,8 @@ func main() {
 				emit(m.preview)
 			case vVersions:
 				emit(m.versions)
+			case vAgents:
+				emit(m.agents)
 			default:
 				emit(m.skills)
 			}
@@ -811,6 +903,8 @@ func parseView(s string) view {
 		return vSession
 	case "versions", "version":
 		return vVersions
+	case "agents", "agent":
+		return vAgents
 	case "help":
 		return vHelp
 	}

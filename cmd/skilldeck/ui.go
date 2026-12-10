@@ -57,13 +57,21 @@ var (
 	stRule  = lipgloss.NewStyle().Foreground(cRule)
 )
 
-func stateColors(status string) (fg, bg lipgloss.Color) {
-	switch status {
+// scopeColors answers "is this skill loading, and where".
+//   global  loads in every session of every agent
+//   project loads only inside this repository
+//   both    global and this repository
+//   off     installed in the library but linked nowhere, so it never loads
+//   broken  a link points at a missing directory
+func scopeColors(scope string) (fg, bg lipgloss.Color) {
+	switch scope {
 	case "global":
 		return cMint, cMintBg
-	case "project-only":
+	case "project":
 		return cBlue, cBlueBg
-	case "dangling":
+	case "both":
+		return cTeal, cMintBg
+	case "broken":
 		return cRose, cRoseBg
 	case "pool", "archived":
 		return cCoral, cCoralBg

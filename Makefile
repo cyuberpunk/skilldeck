@@ -1,5 +1,5 @@
 BIN := $(HOME)/.local/bin/skilldeck
-ENGINE_DST := $(HOME)/.agents/library/skills/skill-manager-engine/skill_manager.py
+ENGINE_DIR := $(HOME)/.agents/library/skills/skill-manager-engine
 GOENV := GOCACHE=$(CURDIR)/.gocache GOPATH=$(CURDIR)/.gopath GOFLAGS=-mod=mod
 
 build:
@@ -7,14 +7,18 @@ build:
 
 test:
 	python3 engine/test_skill_manager.py
+	python3 engine/test_agents.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...
 
 install: build
 	install -m 0755 skilldeck $(BIN)
-	mkdir -p $(dir $(ENGINE_DST))
-	install -m 0600 engine/skill_manager.py $(ENGINE_DST)
-	install -m 0600 engine/test_skill_manager.py $(dir $(ENGINE_DST))/test_skill_manager.py
+	mkdir -p $(ENGINE_DIR)
+	install -m 0600 engine/skill_manager.py $(ENGINE_DIR)/skill_manager.py
+	install -m 0600 engine/session.py $(ENGINE_DIR)/session.py
+	install -m 0600 engine/agents.py $(ENGINE_DIR)/agents.py
+	install -m 0600 engine/test_skill_manager.py $(ENGINE_DIR)/test_skill_manager.py
+	install -m 0600 engine/test_agents.py $(ENGINE_DIR)/test_agents.py
 
 clean:
 	rm -rf .gocache .gopath skilldeck

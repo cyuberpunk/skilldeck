@@ -56,14 +56,27 @@ def run():
             pass
         assert (repo / ".agents/skills/beta" / "SKILL.md").is_file()
 
-        # global on/off
+        # scope tells apart "loads right now" from "installed but idle"
+        rows = {r["name"]: r for r in sm.scan(home, repo)}
+        # alpha was detached above, so it is in the library and loads nowhere
+        assert rows["alpha"]["scope"] == "off", rows["alpha"]
+        assert rows["alpha"]["loaded"] is False
+        # beta is a real directory in the repo, never a managed library link
+        assert rows["beta"]["scope"] == "project", rows["beta"]
+        # gamma is attached to the repo, so it started project scoped
+        assert rows["gamma"]["scope"] == "project", rows["gamma"]
+
         sm.set_global(home, "gamma", True)
         assert (home / ".dsh/skills/gamma").is_symlink()
-        rows = {r["name"]: r for r in sm.scan(home)}
-        assert rows["gamma"]["status"] == "global"
+        rows = {r["name"]: r for r in sm.scan(home, repo)}
+        # global plus this repo is what "both" means
+        assert rows["gamma"]["scope"] == "both", rows["gamma"]
+        assert rows["gamma"]["loaded"] is True
+
         sm.set_global(home, "gamma", False)
         assert not (home / ".dsh/skills/gamma").exists()
-        assert rows["alpha"]["status"] == "project-only"
+        rows = {r["name"]: r for r in sm.scan(home, repo)}
+        assert rows["gamma"]["scope"] == "project", rows["gamma"]
 
         # global off clears every target, not just the first
         for t in sm.GLOBAL_TARGETS:
