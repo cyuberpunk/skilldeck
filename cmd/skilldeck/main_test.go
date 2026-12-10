@@ -662,3 +662,23 @@ func TestTabStripHiddenWhenRailShows(t *testing.T) {
 		t.Fatalf("narrow layout should drop the rail")
 	}
 }
+
+func TestTreeUsesRoundedCorners(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.tree = true
+	m.skills = []Skill{
+		{Name: "first", Scope: "global", Owner: "a/one"},
+		{Name: "last", Scope: "global", Owner: "a/one"},
+	}
+	out := m.View()
+	if !strings.Contains(out, "\u2570\u2500 last") {
+		t.Fatalf("last child needs a rounded corner")
+	}
+	if !strings.Contains(out, "\u251c\u2500 first") {
+		t.Fatalf("first child needs a branch")
+	}
+	if strings.Contains(out, "\u2514\u2500") {
+		t.Fatalf("square corner must not appear in the tree")
+	}
+}
