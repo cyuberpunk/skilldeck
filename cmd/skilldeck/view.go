@@ -50,7 +50,8 @@ func (m model) dashboard() string {
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 
-		navBox := panel("workspace", "", "", m.navSidebar(max(navW-4, 10), max(boxH-2, 4)),
+		navInnerH := boxH + inspH - 2
+		navBox := panel("workspace", "", "", m.navSidebar(max(navW-4, 10), max(navInnerH, 6)),
 			navW, boxH+inspH, m.focus == fNav)
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, m.focus == fMain)
 		overBox := panel("overview", "", "", m.overview(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
@@ -177,9 +178,67 @@ func navItems() []navItem {
 	}
 }
 
-// navSidebar renders the left navigation pane with rounded active capsules,
-// live counts, and pinned whitelist items.
+// navSidebar renders the left rail: views on top, then the scope legend at the
+// bottom, so the tall panel never leaves half its space empty.
 func (m model) navSidebar(w, innerH int) string {
+	top := m.railViews(w, innerH)
+	bottom := m.railLegend(w)
+
+	topLines := strings.Split(strings.TrimRight(top, "\n"), "\n")
+	bottomLines := strings.Split(strings.TrimRight(bottom, "\n"), "\n")
+	if len(topLines)+len(bottomLines) >= innerH {
+		// Not enough room for both: keep the views, drop the legend.
+		return top
+	}
+	// Anchor the legend to the last row and return exactly innerH lines.
+	out := topLines
+	for i := 0; i < innerH-len(topLines)-len(bottomLines); i++ {
+		out = append(out, "")
+	}
+	out = append(out, bottomLines...)
+	if len(out) > innerH {
+		out = out[:innerH]
+	}
+	return strings.Join(out, "\n")
+}
+
+// railLegend is the bottom block: scope icon counts, MCP state, grouping mode.
+func (m model) railLegend(w int) string {
+	byScope := map[string]int{}
+	for _, s := range m.skills {
+		byScope[s.Scope]++
+	}
+	mcpOn := 0
+	for _, r := range m.mcp {
+		if r.Enabled {
+			mcpOn++
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString(stRule.Render(strings.Repeat("─", max(w, 6))) + "\n")
+	b.WriteString(stMuted.Render("SCOPE") + "\n")
+	for _, scope := range []string{"both", "global", "project", "pool", "off", "broken"} {
+		n := byScope[scope]
+		if n == 0 && scope != "off" && scope != "global" {
+			continue
+		}
+		fg, _ := scopeColors(scope)
+		icon := lipgloss.NewStyle().Foreground(fg).Render(scopeIcon(scope))
+		label := lipgloss.NewStyle().Foreground(fg).Render(scope)
+		count := stMuted.Render(fmt.Sprint(n))
+		gap := max(w-lipgloss.Width(icon)-1-lipgloss.Width(label)-lipgloss.Width(count), 1)
+		b.WriteString(icon + " " + label + strings.Repeat(" ", gap) + count + "\n")
+	}
+
+	b.WriteString(stRule.Render(strings.Repeat("─", max(w, 6))) + "\n")
+	b.WriteString(stMuted.Render("MCP  ") + stSub.Render(fmt.Sprintf("%d/%d on", mcpOn, len(m.mcp))) + "\n")
+	b.WriteString(stMuted.Render("GROUP ") + stSub.Render(m.group.String()) + "\n")
+	return b.String()
+}
+
+// railViews is the top block: view list, then profiles, then always-on pins.
+func (m model) railViews(w, innerH int) string {
 	onCount, offCount := 0, 0
 	for _, s := range m.skills {
 		switch s.Scope {
@@ -233,7 +292,7 @@ func (m model) navSidebar(w, innerH int) string {
 
 	b.WriteString("\n" + stRule.Render(strings.Repeat("─", max(w, 6))) + "\n")
 	b.WriteString(stMuted.Render("PROFILES") + "\n")
-	maxProf := max(innerH-14, 3)
+	maxProf := max(innerH-18, 2)
 	for i, p := range m.profiles {
 		if i >= maxProf {
 			break
@@ -245,27 +304,9 @@ func (m model) navSidebar(w, innerH int) string {
 			b.WriteString(stMuted.Render("○ "+truncate(p.Name, max(w-3, 6))) + "\n")
 		}
 	}
-
-	if len(m.white.Skills) > 0 || len(m.white.MCP) > 0 {
-		b.WriteString("\n" + stRule.Render(strings.Repeat("─", max(w, 6))) + "\n")
-		b.WriteString(stMuted.Render("ALWAYS ON") + "\n")
-		pin := lipgloss.NewStyle().Foreground(cAmber).Render("★ ")
-		ws := append([]string{}, m.white.Skills...)
-		sort.Strings(ws)
-		for _, n := range ws {
-			b.WriteString(pin + stSub.Render(truncate(n, max(w-3, 6))) + "\n")
-		}
-		wm := append([]string{}, m.white.MCP...)
-		sort.Strings(wm)
-		for _, n := range wm {
-			b.WriteString(pin + stSub.Render(truncate("mcp:"+n, max(w-3, 6))) + "\n")
-		}
-	}
-
 	return b.String()
 }
 
-// inspector renders contextual details for the currently highlighted row.
 func (m model) inspector(w, innerH int) string {
 	var b strings.Builder
 	switch m.v {
