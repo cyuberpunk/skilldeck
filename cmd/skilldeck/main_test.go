@@ -771,3 +771,39 @@ func TestGroupedRowsHaveNoScopePill(t *testing.T) {
 		}
 	}
 }
+
+func TestRailLegendSitsAtTheBottom(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.skills = []Skill{
+		{Name: "a", Scope: "global"},
+		{Name: "b", Scope: "both"},
+		{Name: "c", Scope: "global"},
+		{Name: "d", Scope: "off"},
+	}
+	out := m.View()
+	var rail []string
+	for _, l := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(l, "│") {
+			continue
+		}
+		// The rail is the leftmost 22 columns of a three-column line.
+		rail = append(rail, strings.TrimRight(l[:22], " │"))
+	}
+	if len(rail) < 6 {
+		t.Fatalf("rail too short: %d rows", len(rail))
+	}
+	if !strings.Contains(rail[len(rail)-1], "GROUP") {
+		t.Fatalf("last rail row should be the grouping line, got %q", rail[len(rail)-1])
+	}
+	if !strings.Contains(rail[len(rail)-2], "MCP") {
+		t.Fatalf("MCP line should sit above GROUP, got %q", rail[len(rail)-2])
+	}
+	joined := strings.Join(rail, "\n")
+	if !strings.Contains(joined, "SCOPE") {
+		t.Fatalf("legend header missing")
+	}
+	if !strings.Contains(joined, "both") || !strings.Contains(joined, "off") {
+		t.Fatalf("legend should name the scopes")
+	}
+}
