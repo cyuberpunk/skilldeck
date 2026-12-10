@@ -617,42 +617,42 @@ func (m model) rootAgents(root string) int {
 	return n
 }
 
-// rootTags lists the roots a skill is linked into, project roots first, each
-// shortened to the name a person uses and annotated when the root is shared.
-func (m model) rootTags(s Skill) string {
-	var tags []string
-	add := func(root string) {
-		// .agents/skills is the shared base: the list is built from it, so it is
-		// not worth a tag. The interesting part is what else has the skill.
-		if root == ".agents/skills" {
-			return
-		}
-		tag := rootTag(root)
-		if n := m.rootAgents(root); n > 3 {
-			tag += fmt.Sprintf("×%d", n)
-		}
-		for _, t := range tags {
-			if t == tag {
-				return
-			}
-		}
-		tags = append(tags, tag)
-	}
+// folderCount is how many different agent folders carry this skill. It counts
+// folders, not agents: the shared .agents/skills root serves a dozen agents but
+// is one folder.
+func (m model) folderCount(s Skill) int {
+	seen := map[string]bool{}
 	for _, r := range s.Project {
-		add(r)
+		seen[r] = true
 	}
 	for _, r := range s.Global {
-		add(r)
+		seen[r] = true
 	}
-	// Dots are noise in a narrow column, and more than two tags do not fit.
-	for i := range tags {
-		tags[i] = strings.TrimPrefix(tags[i], ".")
+	return len(seen)
+}
+
+// folderLabel renders a count for the row: "4 agents".
+func folderLabel(n int) string {
+	if n == 1 {
+		return "1 agent"
 	}
-	if len(tags) > 2 {
-		rest := len(tags) - 2
-		tags = append(tags[:2], fmt.Sprintf("+%d", rest))
+	return fmt.Sprintf("%d agents", n)
+}
+
+// projectRoots lists the agent folders this repository carries, in panel order.
+func (m model) projectRoots() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range m.skills {
+		for _, r := range s.Project {
+			if !seen[r] {
+				seen[r] = true
+				out = append(out, r)
+			}
+		}
 	}
-	return strings.Join(tags, " ")
+	sort.Slice(out, func(i, j int) bool { return rootTag(out[i]) < rootTag(out[j]) })
+	return out
 }
 
 // agentRoots resolves the selected agent filter into the two roots it reads.

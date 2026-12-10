@@ -339,23 +339,36 @@ func (m model) inspector(w, innerH int) string {
 			stSub.Render(comma(body)+" tok") + stMuted.Render(" body only when invoked"),
 		}
 
-		// Right side: where the skill is linked. Wide bands use two columns so the
-		// full-width inspector does not waste half its space.
+		// Right side: every agent folder that carries the skill, with how it lives
+		// there. This is where the detail belongs; the list only shows a count.
 		var right []string
-		if len(s.Global) > 0 {
-			right = append(right, stMuted.Render(fmt.Sprintf("%d agent root%s", len(s.Global), plural(len(s.Global)))))
-			for _, t := range s.Global {
-				right = append(right, stSub.Render("· "+t))
+		total := m.folderCount(s)
+		right = append(right, stMuted.Render(folderLabel(total)))
+		add := func(root string, project bool) {
+			kind := s.Links[root]
+			mark := "▣"
+			label := "dir"
+			if kind == "link" {
+				mark = "⛓"
+				label = "link"
+			} else if kind == "" {
+				label = "?"
 			}
-		} else if len(s.Project) > 0 {
-			right = append(right, stMuted.Render(fmt.Sprintf("%d project root%s", len(s.Project), plural(len(s.Project)))))
-			for _, t := range s.Project {
-				right = append(right, stSub.Render("· "+t))
+			scope := "global"
+			if project {
+				scope = "project"
 			}
-		} else {
+			right = append(right, stSub.Render(mark+" "+root+"  ")+stMuted.Render(label+" "+scope))
+		}
+		for _, t := range s.Project {
+			add(t, true)
+		}
+		for _, t := range s.Global {
+			add(t, false)
+		}
+		if total == 0 {
 			right = append(right, stMuted.Render("not linked anywhere: library only"))
 		}
-
 		twoCol := w >= 88
 		var head strings.Builder
 		head.WriteString(stTitle.Render(truncate(s.Name, w)) + "\n")
@@ -809,7 +822,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		if r.isGroup {
 			continue
 		}
-		if n := lipgloss.Width(m.rootTags(r.skill)); n > tagsMax {
+		if n := lipgloss.Width(folderLabel(m.folderCount(r.skill))); n > tagsMax {
 			tagsMax = n
 		}
 	}
@@ -828,7 +841,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 	hdr := "  " + strings.Repeat(" ", iconW) + padRight("SKILL", nameW)
 	if tagsW > 0 {
-		hdr += padRight("ROOTS", tagsW)
+		hdr += padRight("AGENTS", tagsW)
 	}
 	if barW > 0 {
 		hdr += " " + padRight("COST", barW+1+tokW)
@@ -866,6 +879,10 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				icon = "○"
 			}
 			groupIcon := lipgloss.NewStyle().Background(rowBg).Foreground(fg).Render(icon + " ")
+			if m.group == groupScope && r.group == "project" {
+				// The path is the header; an icon would repeat it.
+				groupIcon = lipgloss.NewStyle().Background(rowBg).Render("  ")
+			}
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
 			total := 0
@@ -883,10 +900,49 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				skillInnerW += barW + 1
 			}
 			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - lipgloss.Width(groupIcon) - 2
-			head := truncate(r.group, max(room, 8))
+			var headCell string
+			headW := 0
+			if m.group == groupScope && r.group == "project" {
+				// The project header is the path itself, with the agent folders that
+				// carry the skills in red: /project/franplus/<agents>/skills
+				folders := m.projectRoots()
+				names := make([]string, 0, len(folders))
+				for _, f := range folders {
+					names = append(names, strings.TrimPrefix(rootTag(f), "."))
+				}
+				parts := strings.Split(strings.TrimSuffix(m.repo, "/"), "/")
+				path := "/project/" + parts[len(parts)-1] + "/"
+				endTxt := "/skills"
+				gapAfter := func(c string) int {
+					return max(innerMax-lipgloss.Width(cur)-lipgloss.Width(c)-
+						lipgloss.Width(groupIcon)-2, 12)
+				}
+				// Folders outrank the count: if all of them do not fit beside the
+				// count, drop the count and use the whole row.
+				if lipgloss.Width(path+strings.Join(names, ",")+endTxt) > gapAfter(cnt) {
+					cnt = ""
+				}
+				budget := gapAfter(cnt)
+				tail := strings.Join(names, ",")
+				for lipgloss.Width(path+tail+endTxt) > budget && len(names) > 0 {
+					names = names[:len(names)-1]
+					tail = strings.Join(names, ",") + "+"
+				}
+				if tail == "" {
+					tail = "+"
+				}
+				headCell = stMuted.Render(path) +
+					lipgloss.NewStyle().Background(rowBg).Foreground(cRose).Render(tail) +
+					stMuted.Render(endTxt)
+				headW = lipgloss.Width(path + tail + endTxt)
+			} else {
+				head := truncate(r.group, max(room, 8))
+				headCell = label.Render(head)
+				headW = lipgloss.Width(head)
+			}
 			gap := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(groupIcon) -
-				lipgloss.Width(head) - lipgloss.Width(cnt)
-			inner := cur + groupIcon + label.Render(head) +
+				headW - lipgloss.Width(cnt)
+			inner := cur + groupIcon + headCell +
 				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
 				count.Render(cnt)
 			if selected {
@@ -907,6 +963,10 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 		logoFg, _ := scopeColors(s.Scope)
 		logoCell := lipgloss.NewStyle().Background(rowBg).Foreground(logoFg).Render(logo + " ")
+		if m.group == groupScope && r.group == "project" {
+			// Inside the project section the scope is given, so the logo would repeat it.
+			logoCell = lipgloss.NewStyle().Background(rowBg).Render("  ")
+		}
 
 		guide := ""
 		if m.group != groupFlat {
@@ -952,9 +1012,9 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 		tagsCell := ""
 		if tagsW > 0 {
-			tags := truncate(m.rootTags(s), tagsW-1)
+			label := truncate(folderLabel(m.folderCount(s)), tagsW-1)
 			tagsCell = lipgloss.NewStyle().Background(rowBg).Foreground(cViolet).
-				Render(padRight(tags, tagsW))
+				Render(padRight(label, tagsW))
 		}
 
 		toks := catalogCostOf(s)
