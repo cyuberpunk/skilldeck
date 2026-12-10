@@ -865,7 +865,7 @@ func TestOverviewConnectListsOnlyAttached(t *testing.T) {
 	// The panel body, not the whole frame: the list on the left still shows every
 	// skill, only the overview is filtered.
 	body := m.overviewBody(34, 20)
-	if !strings.Contains(body, "MCP CONNECTED") || !strings.Contains(body, "PROJECT SKILLS") {
+	if !strings.Contains(body, "MCP CONNECTED") || !strings.Contains(body, "ATTACHED HERE") {
 		t.Fatalf("connect view needs both sections:\n%s", body)
 	}
 	if !strings.Contains(body, "on-server") {
@@ -902,5 +902,42 @@ func TestGroupHeaderCountsSkillsAndCost(t *testing.T) {
 	out := m.View()
 	if !strings.Contains(out, "2 skills (1.6k)") {
 		t.Fatalf("parent should show count and total cost")
+	}
+}
+
+func TestConnectCountsSkillsOnce(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.overview = overviewConnect
+	// One skill linked into four roots, plus one project-only and one that is also global.
+	m.skills = []Skill{
+		{Name: "a", Scope: "project", Project: []string{".agents/skills", ".claude/skills", ".devin/skills", ".grok/skills"}},
+		{Name: "b", Scope: "project", Project: []string{".agents/skills"}},
+		{Name: "c", Scope: "both", Project: []string{".claude/skills"}, Global: []string{".dsh/skills"}},
+	}
+	body := m.overviewBody(40, 24)
+	if !strings.Contains(body, "ATTACHED HERE 3") {
+		t.Fatalf("expected 3 unique skills, body:\n%s", body)
+	}
+	if !strings.Contains(body, "6 links") {
+		t.Fatalf("expected 6 links, body:\n%s", body)
+	}
+	if !strings.Contains(body, "1 also global") {
+		t.Fatalf("expected one shared skill, body:\n%s", body)
+	}
+}
+
+func TestScopeFilterTitleShowsAttachedTotal(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.scope = "project"
+	m.skills = []Skill{
+		{Name: "only-project", Scope: "project", Project: []string{".agents/skills"}},
+		{Name: "shared", Scope: "both", Project: []string{".claude/skills"}, Global: []string{".dsh/skills"}},
+		{Name: "off-skill", Scope: "off"},
+	}
+	out := m.View()
+	if !strings.Contains(out, "scope project · 1 shown of 2 attached") {
+		t.Fatalf("title should explain the filter, got:\n%s", out[:400])
 	}
 }
