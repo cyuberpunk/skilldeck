@@ -58,11 +58,12 @@ var (
 )
 
 // scopeColors answers "is this skill loading, and where".
-//   global  loads in every session of every agent
-//   project loads only inside this repository
-//   both    global and this repository
-//   off     installed in the library but linked nowhere, so it never loads
-//   broken  a link points at a missing directory
+//
+//	global  loads in every session of every agent
+//	project loads only inside this repository
+//	both    global and this repository
+//	off     installed in the library but linked nowhere, so it never loads
+//	broken  a link points at a missing directory
 func scopeColors(scope string) (fg, bg lipgloss.Color) {
 	switch scope {
 	case "global":
@@ -104,6 +105,18 @@ func softPill(label string, fg, bg lipgloss.Color) string {
 // curve so active row selection never shows clipped corners.
 func rowPill(label string, fg, bg, rowBg lipgloss.Color, bold bool) string {
 	return roundPill(label, fg, bg, rowBg, bold)
+}
+
+// rowPillFixed renders a capsule padded to exactly w columns. Column layout
+// depends on it: without the pad, ON global and OFF rows shift a column.
+func rowPillFixed(label string, fg, bg, rowBg lipgloss.Color, bold bool, w int) string {
+	p := rowPill(label, fg, bg, rowBg, bold)
+	if gap := w - lipgloss.Width(p); gap > 0 {
+		p += lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", gap))
+	} else if gap < 0 {
+		p = rowPill(truncate(label, max(w-2, 0)), fg, bg, rowBg, bold)
+	}
+	return p
 }
 
 // selectedRow renders a full-width rounded pill row ( ... ) instead of a hard

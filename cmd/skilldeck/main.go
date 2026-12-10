@@ -97,10 +97,10 @@ type SessionPreview struct {
 }
 
 type PreviewAgent struct {
-	Skills                   []PreviewSkill `json:"skills"`
-	CatalogTokens            int            `json:"catalogTokens"`
-	BodyTokensIfAllLoaded    int            `json:"bodyTokensIfAllLoaded"`
-	MCP                      *PreviewMCP    `json:"mcp,omitempty"`
+	Skills                []PreviewSkill `json:"skills"`
+	CatalogTokens         int            `json:"catalogTokens"`
+	BodyTokensIfAllLoaded int            `json:"bodyTokensIfAllLoaded"`
+	MCP                   *PreviewMCP    `json:"mcp,omitempty"`
 }
 
 type PreviewSkill struct {
@@ -133,11 +133,11 @@ type SkillVersions struct {
 }
 
 type SkillSource struct {
-	Status string `json:"status"`
+	Status string  `json:"status"`
 	Source *string `json:"source"`
-	Pinned string `json:"pinned"`
-	Head   string `json:"head"`
-	Note   string `json:"note"`
+	Pinned string  `json:"pinned"`
+	Head   string  `json:"head"`
+	Note   string  `json:"note"`
 }
 
 type focusArea int

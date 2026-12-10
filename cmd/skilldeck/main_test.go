@@ -26,10 +26,10 @@ func key(s string) tea.KeyMsg {
 func sample() model {
 	ti := textinput.New()
 	return model{
-		v:        vSkills,
-		search:   ti,
-		width:    100,
-		height:   30,
+		v:      vSkills,
+		search: ti,
+		width:  100,
+		height: 30,
 		skills: []Skill{
 			{Name: "alpha", Scope: "global", Loaded: true, Global: []string{".dsh/skills"}},
 			{Name: "beta", Scope: "off", Loaded: false},
@@ -180,19 +180,37 @@ func TestNarrowLayoutDropsRail(t *testing.T) {
 	}
 }
 
-func TestWideLayoutHasThreePanes(t *testing.T) {
+func TestWideLayoutPutsInspectorBelow(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 36
 	out := m.View()
-	for _, want := range []string{"workspace", "inspector", "overview", "SKILL CATALOG"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q in 3-pane layout", want)
+	lines := strings.Split(out, "\n")
+	// Inspector spans the full width on its own band, under the list. It must
+	// start after the list panel and be the last panel before the footer.
+	insp := -1
+	for i, l := range lines {
+		if strings.Contains(l, "inspector") {
+			insp = i
 		}
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if w := lipgloss.Width(line); w > 126 {
-			t.Fatalf("line wider than terminal: %d cols: %q", w, line)
+	if insp < 0 {
+		t.Fatalf("inspector band missing")
+	}
+	for _, want := range []string{"overview", "SKILL CATALOG"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q", want)
 		}
+	}
+	if lipgloss.Width(lines[insp]) != lipgloss.Width(lines[insp+1]) {
+		t.Fatalf("inspector should span the full width")
+	}
+	for i, line := range lines {
+		if w := lipgloss.Width(line); w > 126 {
+			t.Fatalf("line %d wider than terminal: %d cols", i, w)
+		}
+	}
+	if !strings.Contains(lines[len(lines)-2], "╰") {
+		t.Fatalf("footer should follow the inspector band")
 	}
 }
 
@@ -443,3 +461,61 @@ type testError struct{}
 
 func (e *testError) Error() string { return "cannot open" }
 
+func TestScopePillsShareWidth(t *testing.T) {
+	// A narrower pill shifts every following column. Padding must equalize them.
+	for _, label := range []string{"ON both", "ON global", "ON proj", "OFF", "BROKEN"} {
+		if w := lipgloss.Width(rowPillFixed(label, cMint, cMintBg, cCanvas, true, 11)); w != 11 {
+			t.Fatalf("%q pill width = %d, want 11", label, w)
+		}
+	}
+}
+
+func TestSkillRowsAlignOnCost(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 36
+	m.skills = []Skill{
+		{Name: "alpha", Scope: "global", Loaded: true, CatalogTokens: 104},
+		{Name: "beta", Scope: "off", CatalogTokens: 25},
+		{Name: "gamma-longer-name", Scope: "both", Loaded: true, CatalogTokens: 1200},
+	}
+	out := m.View()
+	var costEnd []int
+	for _, line := range strings.Split(out, "\n") {
+		for _, name := range []string{"alpha", "beta", "gamma-longer-name"} {
+			if strings.Contains(line, name) && strings.Contains(line, "│") {
+				costEnd = append(costEnd, lipgloss.Width(line))
+			}
+		}
+	}
+	if len(costEnd) < 3 {
+		t.Fatalf("expected three rows, got %d", len(costEnd))
+	}
+	for i := 1; i < len(costEnd); i++ {
+		if costEnd[i] != costEnd[0] {
+			t.Fatalf("rows have different widths: %v", costEnd)
+		}
+	}
+}
+
+func TestLayoutNeverExceedsRequestedWidth(t *testing.T) {
+	m := sample()
+	m.skills = []Skill{
+		{Name: "alpha", Scope: "global", Loaded: true, CatalogTokens: 104},
+		{Name: "beta", Scope: "off", CatalogTokens: 25},
+		{Name: "gamma-longer-name", Scope: "project", Loaded: true, CatalogTokens: 60},
+	}
+	for _, w := range []int{50, 70, 84, 100, 126, 160} {
+		for _, height := range []int{20, 34, 50} {
+			m.width, m.height = w, height
+			out := m.View()
+			for i, line := range strings.Split(out, "\n") {
+				if lw := lipgloss.Width(line); lw > w {
+					t.Fatalf("%dx%d line %d is %d cols: %q", w, height, i, lw, line)
+				}
+			}
+			if got := len(strings.Split(out, "\n")); got > height {
+				t.Fatalf("%dx%d rendered %d lines", w, height, got)
+			}
+		}
+	}
+}
