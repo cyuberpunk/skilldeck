@@ -448,8 +448,9 @@ def repair(home: Path) -> list[str]:
     return done
 
 def audit(home: Path) -> list[str]:
+    """.agents/skills is both a global and a project root, so dedupe the paths."""
     bad = []
-    for root in [home / t for t in GLOBAL_TARGETS + PROJECT_TARGETS]:
+    for root in [home / t for t in dict.fromkeys(global_targets(home) + PROJECT_TARGETS)]:
         if root.is_dir():
             for p in root.iterdir():
                 if p.is_symlink() and not p.exists():
