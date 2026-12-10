@@ -9,6 +9,7 @@ test:
 	python3 engine/test_skill_manager.py
 	python3 engine/test_agents.py
 	python3 engine/test_repair.py
+	python3 engine/test_targets.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...
 
@@ -18,9 +19,11 @@ install: build
 	install -m 0600 engine/skill_manager.py $(ENGINE_DIR)/skill_manager.py
 	install -m 0600 engine/session.py $(ENGINE_DIR)/session.py
 	install -m 0600 engine/agents.py $(ENGINE_DIR)/agents.py
+	install -m 0600 engine/agent_registry.py $(ENGINE_DIR)/agent_registry.py
 	install -m 0600 engine/test_skill_manager.py $(ENGINE_DIR)/test_skill_manager.py
 	install -m 0600 engine/test_agents.py $(ENGINE_DIR)/test_agents.py
 	install -m 0600 engine/test_repair.py $(ENGINE_DIR)/test_repair.py
+	install -m 0600 engine/test_targets.py $(ENGINE_DIR)/test_targets.py
 
 clean:
 	rm -rf .gocache .gopath skilldeck

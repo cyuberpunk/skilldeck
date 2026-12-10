@@ -154,7 +154,7 @@ skilldeck writes links and config. It does not hot-reload a running agent, becau
 - **Icons instead of pills:** a filled shape means the skill loads right now, a hollow or tiny one means it does not, each with its own colour.
 - **Parent rows carry weight:** a group header reads `12 skills (1.4k)`, so a group's prompt cost is visible without opening it.
 - **Switchable overview (`o`):** prompt budget and activity sparkline, or what is actually connected here: enabled MCP servers with tool counts, and the skills attached to this repository grouped by root.
-- **Multi-agent symlink sync:** manages global and per-project links for DSH, Claude Code, Codex, OpenCode, OMP, Pi, and Grok from one place.
+- **Agent coverage from the spec:** all 78 agents in the Agent Skills table, DSH and OMP included. Detection decides which roots receive links, so a skill global-on writes only into agents you actually run.
 - **Profiles that swap the whole global set:** applying a profile replaces the active globals, so yesterday's skills do not leak into today's task.
 - **Always-on whitelist (`!`):** pinned skills and MCP servers survive every profile switch, and refuse accidental disable.
 - **MCP cost visibility:** reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt tokens from recent DSH transcripts (`mcp measure`).
@@ -168,35 +168,97 @@ skilldeck writes links and config. It does not hot-reload a running agent, becau
 
 ## Supported agents
 
-Two capabilities, deliberately separated: **link management** (`attach`, `global`, profiles) writes symlinks into the roots an agent reads, and **detection** only reports what is installed.
+skilldeck covers every agent in the [Agent Skills specification](https://agentskills.io) table, DSH and OMP included. Each row names the project root inside a repository and the global root under your home directory.
 
-| Agent | Binary | User skill root | Managed |
+**Links are only written into the roots of agents detected on this machine.** A repository root such as `.agents/skills` is shared by thirteen agents, so writing sixty-five global roots for every skill would be noise: skilldeck detects first, then writes.
+
+<details>
+<summary>All 78 supported agents</summary>
+
+| Agent | ids | Project root | Global root |
 |---|---|---|---|
-| DSH | `dsh` | `~/.dsh/skills`, `~/.agents/skills` | yes |
-| Claude Code | `claude` | `~/.claude/skills` | yes |
-| Codex | `codex` | `~/.codex/skills` | yes |
-| OpenCode | `opencode` | `~/.config/opencode/skills` | yes |
-| OMP | `omp` | `~/.omp/agent/skills` | yes |
-| Pi | `pi` | `~/.pi/agent/skills` | yes |
-| Grok | `grok` | `~/.grok/skills` | yes |
-| Devin | `devin` | none observed | detect only |
-| Cursor | `cursor` | none observed | detect only |
-| Gemini CLI | `gemini` | none observed | detect only |
+| AiderDesk | `aider-desk` | `.aider-desk/skills/` | `.aider-desk/skills` |
+| Amp | `amp` | `.agents/skills/` | `.config/agents/skills` |
+| Antigravity | `antigravity` | `.agents/skills/` | `.gemini/config/skills` |
+| AstrBot | `astrbot` | `data/skills/` | `.astrbot/data/skills` |
+| Autohand Code CLI | `autohand-code` | `.autohand/skills/` | `.autohand/skills` |
+| Augment | `augment` | `.augment/skills/` | `.augment/skills` |
+| IBM Bob | `bob` | `.bob/skills/` | `.bob/skills` |
+| Claude Code | `claude`, `claude-code` | `.claude/skills/` | `.claude/skills` |
+| OpenClaw | `openclaw` | `skills/` | `.openclaw/skills` |
+| Cline | `cline` | `.agents/skills/` | `.cline/skills` |
+| Codex | `codex` | `.agents/skills/` | `.codex/skills` |
+| Dexto | `dexto` | `.agents/skills/` | `.dexto/skills` |
+| fx | `fx` | `.agents/skills/` | `.fx/skills` |
+| Kimi Code CLI | `kimi-code-cli`, `kimi` | `.agents/skills/` | `.kimi/skills` |
+| Loaf | `loaf` | `.agents/skills/` | `.loaf/skills` |
+| Pi | `pi` | `.agents/skills/` | `.pi/agent/skills` |
+| Sarvam Code | `sarvam-code` | `.agents/skills/` | `.sarvam/skills` |
+| Warp | `warp` | `.agents/skills/` | `.warp/skills` |
+| Zed | `zed` | `.agents/skills/` | `.zed/skills` |
+| Zencoder | `zencoder` | `.agents/skills/` | `.zencoder/skills` |
+| CodeArts Agent | `codearts-agent` | `.codeartsdoer/skills/` | `.codeartsdoer/skills` |
+| CodeBuddy | `codebuddy` | `.codebuddy/skills/` | `.codebuddy/skills` |
+| Codemaker | `codemaker` | `.codemaker/skills/` | `.codemaker/skills` |
+| Code Studio | `codestudio` | `.codestudio/skills/` | `.codestudio/skills` |
+| Command Code | `command-code` | `.commandcode/skills/` | `.commandcode/skills` |
+| Continue | `continue` | `.continue/skills/` | `.continue/skills` |
+| Cortex Code | `cortex` | `.cortex/skills/` | `.snowflake/cortex/skills` |
+| Crush | `crush` | `.crush/skills/` | `.config/crush/skills` |
+| Cursor | `cursor` | `.agents/skills/` | `.cursor/skills` |
+| Deep Agents | `deepagents` | `.agents/skills/` | `.deepagents/agent/skills` |
+| Devin for Terminal | `devin` | `.devin/skills/` | `.config/devin/skills` |
+| Droid | `droid` | `.agents/skills/` | `.factory/skills` |
+| Eve | `eve` | `agent/skills/` | `none (project only)` |
+| Firebender | `firebender` | `.agents/skills/` | `.firebender/skills` |
+| ForgeCode | `forgecode` | `.forge/skills/` | `.forge/skills` |
+| Gemini CLI | `gemini`, `gemini-cli` | `.agents/skills/` | `.gemini/skills` |
+| GitHub Copilot | `github-copilot`, `copilot` | `.agents/skills/` | `.copilot/skills` |
+| Goose | `goose` | `.agents/skills/` | `.config/goose/skills` |
+| Grok Build | `grok` | `.grok/skills/` | `.grok/skills` |
+| Hermes Agent | `hermes-agent` | `.hermes/skills/` | `.hermes/skills` |
+| inference.sh | `inference-sh` | `.inferencesh/skills/` | `.inferencesh/skills` |
+| Jazz | `jazz` | `.jazz/skills/` | `.jazz/skills` |
+| Junie | `junie` | `.junie/skills/` | `.junie/skills` |
+| iFlow CLI | `iflow-cli` | `.iflow/skills/` | `.iflow/skills` |
+| Kilo Code | `kilo` | `.agents/skills/` | `.kilo/skills` |
+| Kimchi | `kimchi` | `.kimchi/skills/` | `.config/kimchi/harness/skills` |
+| Kiro CLI | `kiro-cli`, `kiro` | `.kiro/skills/` | `.kiro/skills` |
+| Kode | `kode` | `.kode/skills/` | `.kode/skills` |
+| Lingma | `lingma` | `.lingma/skills/` | `.lingma/skills` |
+| MCPJam | `mcpjam` | `.mcpjam/skills/` | `.mcpjam/skills` |
+| MiniMax Code | `minimax-code` | `.minimax/skills/` | `.minimax/skills` |
+| Mistral Vibe | `mistral-vibe` | `.vibe/skills/` | `.vibe/skills` |
+| Moxby | `moxby` | `.moxby/skills/` | `.moxby/skills` |
+| Mux | `mux` | `.mux/skills/` | `.mux/skills` |
+| OpenCode | `opencode` | `.agents/skills/` | `.config/opencode/skills` |
+| OpenHands | `openhands` | `.openhands/skills/` | `.openhands/skills` |
+| Ona | `ona` | `.ona/skills/` | `.ona/skills` |
+| Posit Assistant | `posit-assistant` | `.posit/assistant/skills/` | `.posit/assistant/skills` |
+| Qoder | `qoder` | `.qoder/skills/` | `.qoder/skills` |
+| Qoder CN | `qoder-cn` | `.qoder/skills/` | `.qoder-cn/skills` |
+| Qwen Code | `qwen-code`, `qwen` | `.qwen/skills/` | `.qwen/skills` |
+| Reasonix | `reasonix` | `.reasonix/skills/` | `.reasonix/skills` |
+| Rovo Dev | `rovodev` | `.rovodev/skills/` | `.rovodev/skills` |
+| Roo Code | `roo` | `.roo/skills/` | `.roo/skills` |
+| Tabnine CLI | `tabnine-cli` | `.tabnine/agent/skills/` | `.tabnine/agent/skills` |
+| Terramind | `terramind` | `.terramind/skills/` | `.terramind/skills` |
+| Tinycloud | `tinycloud` | `.tinycloud/skills/` | `.tinycloud/skills` |
+| Trae | `trae` | `.trae/skills/` | `.trae/skills` |
+| Trae CN | `trae-cn` | `.trae/skills/` | `.trae-cn/skills` |
+| Windsurf | `windsurf` | `.windsurf/skills/` | `.codeium/windsurf/skills` |
+| ZCode | `zcode` | `.zcode/skills/` | `.zcode/skills` |
+| Zenflow | `zenflow` | `.zencoder/skills/` | `.zencoder/skills` |
+| Neovate | `neovate` | `.neovate/skills/` | `.neovate/skills` |
+| Pochi | `pochi` | `.pochi/skills/` | `.pochi/skills` |
+| PromptScript | `promptscript` | `.agents/skills/` | `none (project only)` |
+| AdaL | `adal` | `.adal/skills/` | `.adal/skills` |
+| DSH | `dsh` | `.dsh/skills/` | `.dsh/skills` |
+| OMP | `omp` | `.omp/skills/` | `.omp/agent/skills` |
 
-Project roots: `.agents/skills` and `.claude/skills` are always linked. `.opencode/skills`, `.omp/skills`, `.codex/skills`, `.pi/skills`, and `.grok/skills` are linked when the repository already has them.
+</details>
 
-`detect only` means the agent appears on the Agents page because its config directory exists, but no skills directory was found, so skilldeck has nothing to link into. If a future release of that agent gains a skills root, add it to `AGENTS` in `engine/agents.py` (detection) and to `GLOBAL_TARGETS` / `PROJECT_TARGETS` in `engine/skill_manager.py` (management).
-
-Adding an agent is two entries, no other code changes:
-
-    # engine/agents.py
-    {"key": "newagent", "name": "New Agent", "binary": "newagent", "home": ".newagent",
-     "skills": [".newagent/skills"], "projects": [".newagent/skills"],
-     "mcp": ".newagent/mcp.json", "mcp_kind": "mcpServers"}
-
-    # engine/skill_manager.py
-    GLOBAL_TARGETS  += [".newagent/skills"]
-    PROJECT_TARGETS += [".newagent/skills"]
+Adding an agent is one row in `engine/agent_registry.py`: name, the CLI ids it answers to, the project skill root, and the global skill root. Detection, the Agents page, and link writes all read that table.
 
 ---
 
