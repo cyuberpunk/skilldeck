@@ -519,3 +519,47 @@ func TestLayoutNeverExceedsRequestedWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceRailLayout(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	out := m.View()
+	lines := strings.Split(out, "\n")
+
+	var top int
+	for i, l := range lines {
+		if strings.Contains(l, "workspace") && strings.Contains(l, "skills") && strings.Contains(l, "overview") {
+			top = i
+			break
+		}
+	}
+	if top == 0 {
+		t.Fatalf("workspace, skills and overview must share the first panel row")
+	}
+	// The rail starts at the left edge; the list starts after it.
+	if !strings.HasPrefix(lines[top], "╭─ ○ workspace") {
+		t.Fatalf("rail should be leftmost, got %q", lines[top])
+	}
+
+	var insp int
+	for i, l := range lines {
+		if strings.Contains(l, "inspector") {
+			insp = i
+		}
+	}
+	if insp <= top {
+		t.Fatalf("inspector must sit below the list, got row %d vs %d", insp, top)
+	}
+	// Inspector begins under the skills column, after the rail gutter.
+	if !strings.Contains(lines[insp], "│ ╭─ ○ inspector") {
+		t.Fatalf("inspector should start under the list column, got %q", lines[insp][:40])
+	}
+	// Rail and right column bottoms land on the same row.
+	last := lines[len(lines)-2]
+	if !strings.Contains(last, "╰") || !strings.Contains(last, "┴") && !strings.Contains(last, "─╯") {
+		t.Fatalf("unexpected last panel row: %q", last)
+	}
+	if n := strings.Count(last, "╰"); n < 2 {
+		t.Fatalf("rail and right column should close on the same row, got %q", last)
+	}
+}
