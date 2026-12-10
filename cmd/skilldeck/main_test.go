@@ -30,6 +30,8 @@ func sample() model {
 		search: ti,
 		width:  100,
 		height: 30,
+		// Flat by default so selection tests point at skills, not group headers.
+		group: groupFlat,
 		skills: []Skill{
 			{Name: "alpha", Scope: "global", Loaded: true, Global: []string{".dsh/skills"}},
 			{Name: "beta", Scope: "off", Loaded: false},
@@ -370,13 +372,16 @@ func TestAgentsViewListsInstalledOnly(t *testing.T) {
 	}
 }
 
-func TestScopeLabelsSeparateOnFromOff(t *testing.T) {
+func TestScopeIconsMarkLoadedVersusIdle(t *testing.T) {
 	for scope, want := range map[string]string{
-		"global": "ON global", "project": "ON proj", "both": "ON both", "off": "OFF",
+		"both": "◉", "global": "●", "project": "○", "off": "·", "pool": "◇",
 	} {
-		if got := scopeLabel(scope); got != want {
-			t.Fatalf("scopeLabel(%q) = %q, want %q", scope, got, want)
+		if got := scopeIcon(scope); got != want {
+			t.Fatalf("scopeIcon(%q) = %q, want %q", scope, got, want)
 		}
+	}
+	if scopeIcon("broken") != "✕" {
+		t.Fatalf("broken needs the cross icon")
 	}
 }
 
@@ -566,7 +571,7 @@ func TestWorkspaceRailLayout(t *testing.T) {
 
 func TestTreeGroupsSkillsByCollection(t *testing.T) {
 	m := sample()
-	m.tree = true
+	m.group = groupCollection
 	m.skills = []Skill{
 		{Name: "a", Scope: "global", Owner: "rewrite-rs/skills"},
 		{Name: "b", Scope: "global", Owner: "addyosmani/agent-skills"},
@@ -614,7 +619,7 @@ func TestTreeGroupsSkillsByCollection(t *testing.T) {
 }
 func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
 	m := sample()
-	m.tree = true
+	m.group = groupCollection
 	m.skills = []Skill{{Name: "a", Scope: "global", Owner: "mattpocock/skills"}}
 	before := len(m.skillRows())
 	m.cursor = 0 // the group header
@@ -634,7 +639,7 @@ func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
 
 func TestFlatModeHasNoGroups(t *testing.T) {
 	m := sample()
-	m.tree = false
+	m.group = groupFlat
 	m.skills = []Skill{{Name: "a", Scope: "global", Owner: "mattpocock/skills"}}
 	for _, r := range m.skillRows() {
 		if r.isGroup {
@@ -666,7 +671,7 @@ func TestTabStripHiddenWhenRailShows(t *testing.T) {
 func TestTreeUsesRoundedCorners(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 40
-	m.tree = true
+	m.group = groupCollection
 	m.skills = []Skill{
 		{Name: "first", Scope: "global", Owner: "a/one"},
 		{Name: "last", Scope: "global", Owner: "a/one"},
@@ -686,7 +691,7 @@ func TestTreeUsesRoundedCorners(t *testing.T) {
 func TestGroupMarkersAreRounded(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 40
-	m.tree = true
+	m.group = groupCollection
 	m.skills = []Skill{
 		{Name: "one", Scope: "global", Owner: "a/one"},
 	}
@@ -701,5 +706,68 @@ func TestGroupMarkersAreRounded(t *testing.T) {
 	}
 	if strings.Contains(out, "\u25be") || strings.Contains(out, "\u25b8") {
 		t.Fatalf("triangles should be gone")
+	}
+}
+
+func TestDefaultGroupingIsScope(t *testing.T) {
+	m := sample()
+	m.group = groupScope
+	m.skills = []Skill{
+		{Name: "g1", Scope: "global"},
+		{Name: "b1", Scope: "both"},
+		{Name: "p1", Scope: "project"},
+		{Name: "o1", Scope: "off"},
+	}
+	var groups []string
+	for _, r := range m.skillRows() {
+		if r.isGroup {
+			groups = append(groups, r.group)
+		}
+	}
+	if strings.Join(groups, ",") != "both,global,off,project" {
+		t.Fatalf("scope groups = %v", groups)
+	}
+}
+
+func TestGroupModeCycles(t *testing.T) {
+	m := sample()
+	m.group = groupScope
+	seen := map[groupMode]bool{}
+	for i := 0; i < 3; i++ {
+		mm, _ := m.Update(key("t"))
+		m = mm.(model)
+		seen[m.group] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("t should reach all three modes, got %v", seen)
+	}
+	if m.group != groupScope {
+		t.Fatalf("cycling should return to scope")
+	}
+}
+
+func TestScopeCellIsFixedWidth(t *testing.T) {
+	for _, scope := range []string{"both", "global", "project", "off", "pool", "broken"} {
+		if w := lipgloss.Width(scopeCell(scope, cCanvas, 10)); w != 10 {
+			t.Fatalf("%s cell = %d cols, want 10", scope, w)
+		}
+	}
+}
+
+func TestGroupedRowsHaveNoScopePill(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.group = groupScope
+	m.skills = []Skill{{Name: "one", Scope: "global"}}
+	out := m.View()
+	if strings.Contains(out, "ON global") {
+		t.Fatalf("pill text should be gone")
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "one") {
+			if strings.Contains(line, "\u25cf") || strings.Contains(line, "\u25cb") {
+				t.Fatalf("grouped row should not repeat the scope icon: %q", line)
+			}
+		}
 	}
 }

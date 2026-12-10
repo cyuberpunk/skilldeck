@@ -165,7 +165,7 @@ type model struct {
 	versions  SkillVersions
 	agents    AgentList
 	scope     string // "", "global", "project", "both", "off" */
-	tree      bool
+	group     groupMode
 	collapsed map[string]bool
 	vcursor   int
 
@@ -438,6 +438,25 @@ func (m *model) visible() []Skill {
 	return kept
 }
 
+// groupMode picks how the skills list is grouped.
+type groupMode int
+
+const (
+	groupScope      groupMode = iota // by load scope: both, global, project, off, pool
+	groupCollection                  // by the repo the skill came from
+	groupFlat                        // no groups
+)
+
+func (g groupMode) String() string {
+	switch g {
+	case groupScope:
+		return "scope"
+	case groupCollection:
+		return "collection"
+	}
+	return "flat"
+}
+
 // treeRow is either a collection header or a skill. The list renders these in order.
 type treeRow struct {
 	group     string
@@ -453,7 +472,7 @@ type treeRow struct {
 // (Lauren)") followed by its skills.
 func (m model) skillRows() []treeRow {
 	rows := m.visible()
-	if !m.tree {
+	if m.group == groupFlat {
 		out := make([]treeRow, 0, len(rows))
 		for _, s := range rows {
 			out = append(out, treeRow{skill: s})
@@ -464,9 +483,17 @@ func (m model) skillRows() []treeRow {
 	groups := map[string][]Skill{}
 	var order []string
 	for _, s := range rows {
-		g := s.Owner
-		if g == "" {
-			g = "unknown"
+		var g string
+		if m.group == groupScope {
+			g = s.Scope
+			if g == "" {
+				g = "off"
+			}
+		} else {
+			g = s.Owner
+			if g == "" {
+				g = "unknown"
+			}
 		}
 		if _, seen := groups[g]; !seen {
 			order = append(order, g)
@@ -680,15 +707,10 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.cycleScope()
 		return m, nil
 	case "t":
-		m.tree = !m.tree
+		m.group = (m.group + 1) % 3
 		m.cursor = 0
 		m.offset = 0
-		m.msg = ""
-		if m.tree {
-			m.msg = "grouped by owner"
-		} else {
-			m.msg = "flat list"
-		}
+		m.msg = "grouped by " + m.group.String()
 		return m, nil
 	case "enter":
 		if m.v == vSkills {
@@ -988,7 +1010,7 @@ func main() {
 	repo := "."
 	profile := ""
 	scopeFlag := ""
-	treeFlag := true
+	groupFlag := groupScope
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -1020,9 +1042,21 @@ func main() {
 				i++
 			}
 		case "--flat":
-			treeFlag = false
+			groupFlag = groupFlat
 		case "--tree":
-			treeFlag = true
+			groupFlag = groupScope
+		case "--group":
+			if i+1 < len(args) {
+				switch args[i+1] {
+				case "scope", "tree":
+					groupFlag = groupScope
+				case "collection", "owner":
+					groupFlag = groupCollection
+				case "flat":
+					groupFlag = groupFlat
+				}
+				i++
+			}
 		case "-v", "--version":
 			fmt.Printf("skilldeck %s (%s, %s)\n", version, commit, date)
 			return
@@ -1051,7 +1085,7 @@ func main() {
 	ti := textinput.New()
 	ti.Prompt = "/ "
 	ti.Placeholder = "filter"
-	m := model{search: ti, width: 126, height: 40, tree: true, collapsed: map[string]bool{}}
+	m := model{search: ti, width: 126, height: 40, group: groupScope, collapsed: map[string]bool{}}
 	m.load(engine, repo)
 	// The header carries the state, not the engine path; keep the message slot
 	// for the result of the last action.
@@ -1061,7 +1095,7 @@ func main() {
 	if scopeFlag != "" {
 		m.scope = scopeFlag
 	}
-	m.tree = treeFlag
+	m.group = groupFlag
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {
