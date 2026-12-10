@@ -23,35 +23,55 @@ func (m model) dashboard() string {
 	header := fillCanvas(m.header(w), w)
 	tabs := fillCanvas(m.tabBar(w), w)
 
-	// Chrome is header, tabs, and footer. The inspector keeps a fixed band so
-	// the list and the overview share the rest evenly.
-	// Three lines of chrome: header, tabs, footer. Everything else splits into the
-	// list band and the inspector band, and the sum must stay under h.
+	// Three lines of chrome: header, tabs, footer. The rest is one gap line plus
+	// the list band and the inspector band.
 	chrome := 3
 	inspH := min(max(h/5, 6), 8)
+	// The right column stacks the list band and the inspector band with no blank
+	// line between them, so their heights must add up exactly.
 	boxH := max(h-chrome-inspH, 6)
 
 	var middle string
 	var hints string
 
 	switch {
-	case w >= 84:
-		// List beside overview on top, inspector spanning the full width below.
-		rightW := min(30, max(24, w/4))
-		mainW := max(w-rightW-1, 30)
+	case w >= 104:
+		// workspace | skills | overview, with the inspector under the right side.
+		navW := 22
+		areaW := w - navW - 1 // right of the rail, one gutter
+		overW := min(30, max(24, w/4))
+		mainW := max(areaW-overW-1, 30)
 
 		mainCW := max(mainW-4, 16)
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 
+		navBox := panel("workspace", "", "", m.navSidebar(max(navW-4, 10), max(boxH-2, 4)),
+			navW, boxH+inspH, m.focus == fNav)
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, m.focus == fMain)
-		overBox := panel("overview", "", "", m.overview(max(rightW-4, 16), max(boxH-2, 4)), rightW, boxH, false)
+		overBox := panel("overview", "", "", m.overview(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
 		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
-		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, m.focus == fNav)
+		inspBox := panel("inspector", "", "", m.inspector(max(areaW-4, 16), max(inspH-2, 3)),
+			areaW, inspH, false)
+		rightCol := top + "\n" + inspBox
+		middle = lipgloss.JoinHorizontal(lipgloss.Top, navBox, " ", rightCol)
+
+	case w >= 84:
+		// No rail: list beside overview on top, inspector below.
+		overW := min(30, max(24, w/4))
+		mainW := max(w-overW-1, 30)
+
+		mainCW := max(mainW-4, 16)
+		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
+		hints = hts
+		mainBox := panel(title, right, bottomRight, body, mainW, boxH, true)
+		overBox := panel("overview", "", "", m.overview(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
+		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
+		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, false)
 		middle = top + "\n" + inspBox
 
 	default:
-		// Narrow: one column, the overview folds away, inspector stays at the bottom.
+		// Narrow: one column, overview folds away, inspector stays at the bottom.
 		mainCW := max(w-4, 16)
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
@@ -247,34 +267,55 @@ func (m model) inspector(w, innerH int) string {
 		}
 		s := rows[m.cursor]
 		fg, bg := scopeColors(s.Scope)
-		b.WriteString(stTitle.Render(truncate(s.Name, w)) + "\n")
 		badges := pill(scopeLabel(s.Scope), fg, bg)
 		if s.Whitelisted {
 			badges += " " + pill("★ always", cAmber, cAmberBg)
 		}
-		b.WriteString(badges + "\n\n")
+		if s.Scope == "project" || s.Scope == "both" {
+			badges += " " + softPill("repo: "+shortRepo(m.repo), cSubtext, cTabIdle)
+		}
 
 		catalog := catalogCostOf(s)
 		body := (s.Bytes + 3) / 4
-		b.WriteString(stMuted.Render("CATALOG ") + stValue.Render(comma(catalog)+" tok") +
-			stMuted.Render("  per session start") + "\n")
-		b.WriteString(stMuted.Render("BODY    ") + stSub.Render(comma(body)+" tok") +
-			stMuted.Render("  only when invoked") + "\n")
-		if len(s.Global) > 0 {
-			b.WriteString(stMuted.Render("LINKED ") + stSub.Render(fmt.Sprintf("%d agent roots", len(s.Global))) + "\n")
-			maxShow := max(innerH-7, 2)
-			for i, t := range s.Global {
-				if i >= maxShow {
-					b.WriteString(stMuted.Render(fmt.Sprintf("  +%d more", len(s.Global)-i)) + "\n")
-					break
-				}
-				b.WriteString(stMuted.Render("  · "+truncate(t, max(w-4, 8))) + "\n")
-			}
-		} else {
-			b.WriteString(stMuted.Render("LINKED ") + stMuted.Render("project / library only") + "\n")
+		left := []string{
+			stValue.Render(comma(catalog)+" tok") + stMuted.Render(" catalog per session start"),
+			stSub.Render(comma(body)+" tok") + stMuted.Render(" body only when invoked"),
 		}
 
+		// Right side: where the skill is linked. Wide bands use two columns so the
+		// full-width inspector does not waste half its space.
+		var right []string
+		if len(s.Global) > 0 {
+			right = append(right, stMuted.Render(fmt.Sprintf("%d agent root%s", len(s.Global), plural(len(s.Global)))))
+			for _, t := range s.Global {
+				right = append(right, stSub.Render("· "+t))
+			}
+		} else if len(s.Project) > 0 {
+			right = append(right, stMuted.Render(fmt.Sprintf("%d project root%s", len(s.Project), plural(len(s.Project)))))
+			for _, t := range s.Project {
+				right = append(right, stSub.Render("· "+t))
+			}
+		} else {
+			right = append(right, stMuted.Render("not linked anywhere: library only"))
+		}
+
+		twoCol := w >= 88
+		var head strings.Builder
+		head.WriteString(stTitle.Render(truncate(s.Name, w)) + "\n")
+		head.WriteString(badges + "\n")
+		if twoCol {
+			cw := (w - 2) / 2
+			leftBlock := strings.Join(left, "\n")
+			rightBlock := strings.Join(right[:min(len(right), max(innerH-4, 1))], "\n")
+			head.WriteString("\n" + twoColumns(leftBlock, rightBlock, cw))
+		} else {
+			head.WriteString("\n" + strings.Join(left, "\n") + "\n")
+			head.WriteString(strings.Join(right, "\n"))
+		}
+		return head.String()
+
 	case vProfiles:
+
 		if len(m.profiles) == 0 || m.cursor >= len(m.profiles) {
 			return stMuted.Render("Select a profile")
 		}
@@ -1062,6 +1103,31 @@ func (m model) sessionBody(contentW, innerH int) string {
 		}
 	}
 	return b.String()
+}
+
+// twoColumns places two blocks side by side, each padded to width. Missing lines
+// on one side become blanks so both blocks end at the same row.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func twoColumns(left, right string, width int) string {
+	ls := strings.Split(left, "\n")
+	rs := strings.Split(right, "\n")
+	for len(ls) < len(rs) {
+		ls = append(ls, "")
+	}
+	for len(rs) < len(ls) {
+		rs = append(rs, "")
+	}
+	out := make([]string, len(ls))
+	for i := range ls {
+		out[i] = padRight(ls[i], width) + "  " + rs[i]
+	}
+	return strings.Join(out, "\n")
 }
 
 func stAmberWarn(s string) string {
