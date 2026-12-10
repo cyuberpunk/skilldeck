@@ -674,11 +674,11 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		if r.isGroup {
-			// Collection header: fold marker, source name, and how many skills it
-			// ships. The count is right aligned with the cost column.
-			marker := "▾ "
+			// Collection header: a filled circle when the children are showing, a
+			// ring when folded. The count is right aligned with the cost column.
+			marker := "◉ "
 			if r.collapsed {
-				marker = "▸ "
+				marker = "○ "
 			}
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)

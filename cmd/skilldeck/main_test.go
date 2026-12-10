@@ -682,3 +682,24 @@ func TestTreeUsesRoundedCorners(t *testing.T) {
 		t.Fatalf("square corner must not appear in the tree")
 	}
 }
+
+func TestGroupMarkersAreRounded(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.tree = true
+	m.skills = []Skill{
+		{Name: "one", Scope: "global", Owner: "a/one"},
+	}
+	out := m.View()
+	if !strings.Contains(out, "\u25c9 a/one") {
+		t.Fatalf("expanded group needs a filled circle")
+	}
+	m.collapsed = map[string]bool{"a/one": true}
+	out = m.View()
+	if !strings.Contains(out, "\u25cb a/one") {
+		t.Fatalf("collapsed group needs a ring")
+	}
+	if strings.Contains(out, "\u25be") || strings.Contains(out, "\u25b8") {
+		t.Fatalf("triangles should be gone")
+	}
+}

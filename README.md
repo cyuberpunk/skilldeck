@@ -361,11 +361,11 @@ at a glance that twelve skills belong to `addyosmani/agent-skills` and five to
 `rewrite-rs/skills`.
 
 ```
-▾ addyosmani/agent-skills                                        12
+◉ addyosmani/agent-skills                                        12
   ON global ├─ code-review-and-quality             ━────  189
   ON global ├─ debugging-and-error-recovery        ━────  201
   ON global ╰─ security-and-hardening              ━─────  244
-▾ rewrite-rs/skills                                               5
+◉ rewrite-rs/skills                                               5
   ON global ├─ async-rust                          ━────  104
   ON global ╰─ rust-testing                        ━────   97
 ```
