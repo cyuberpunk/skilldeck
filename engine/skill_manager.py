@@ -21,9 +21,10 @@ STATE = ".agents/skill-state.json"
 POOL = ".dsh/skills-ondemand"
 ARCHIVE = ".dsh/skill-archive"
 MCP_STORE = ".dsh/storages/mcp_manager.json"
-GLOBAL_TARGETS = [".dsh/skills", ".claude/skills", ".config/opencode/skills",
-                  ".omp/agent/skills", ".pi/agent/skills", ".codex/skills",
-                  ".grok/skills"]
+# Core roots skilldeck always writes: DSH, plus the shared project root that a
+# dozen agents read. Everything else comes from agent_registry, and only for
+# agents installed on this machine.
+GLOBAL_TARGETS = [".dsh/skills", ".agents/skills"]
 PROJECT_TARGETS = [".agents/skills", ".claude/skills", ".opencode/skills",
                    ".omp/skills", ".codex/skills", ".pi/skills", ".grok/skills"]
 
@@ -175,7 +176,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
             r["library"] = (p / "SKILL.md").is_file()
             r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
 
-    for t in GLOBAL_TARGETS:
+    for t in global_targets(home):
         d = home / t
         if not d.is_dir():
             continue
@@ -268,6 +269,51 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- targets
+
+def _registry():
+    """Import the agent table without a package."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import agent_registry
+    return agent_registry
+
+
+def global_targets(home: Path) -> list[str]:
+    """Every user-level skill root to write, for installed agents only.
+
+    Writing sixty-five roots for one global skill would be noise: most do not
+    exist, and a repository root is shared by a dozen agents. Start from the core
+    pair, then add the roots of agents detected on this machine.
+    """
+    reg = _registry()
+    out = list(GLOBAL_TARGETS)
+    for row in reg.AGENTS:
+        glob = row[3]
+        if not glob or glob in out:
+            continue
+        d = reg.home_of(row, home)
+        if d is not None and d.is_dir():
+            out.append(glob)
+    return out
+
+
+def project_targets(repo: Path) -> list[str]:
+    """Project skill roots to write: the defaults, plus ones the repo already has."""
+    reg = _registry()
+    extra = []
+    for row in reg.AGENTS:
+        p = row[2]
+        if p and p not in PROJECT_TARGETS and p not in extra:
+            extra.append(p)
+    # Write the two defaults always; the rest only when the repo already has the
+    # directory, so a repository never grows six dot-dirs it did not have.
+    out = [t for t in PROJECT_TARGETS
+           if t in DEFAULT_PROJECT_TARGETS or (repo / t).is_dir()]
+    for p in extra:
+        if (repo / p).is_dir() and p not in out:
+            out.append(p)
+    return out
+
 # ---------------------------------------------------------------- links
 
 # Writing six dot-dirs into every repo is noise. A project target is written
@@ -275,9 +321,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
 DEFAULT_PROJECT_TARGETS = [".agents/skills", ".claude/skills"]
 
 
-def project_targets(repo: Path) -> list[str]:
-    return [t for t in PROJECT_TARGETS
-            if t in DEFAULT_PROJECT_TARGETS or (repo / t).is_dir()]
+
 
 
 def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False) -> list[str]:
@@ -325,7 +369,7 @@ def set_global(home: Path, name: str, on: bool, tolerate_real: bool = False) -> 
     if not on and name in load_state(home)["whitelist"]["skills"]:
         raise SystemExit(f"refuse: {name} is whitelisted; remove it from the whitelist first")
     done = []
-    for t in GLOBAL_TARGETS:
+    for t in global_targets(home):
         dst = home / t / name
         if on:
             if not src.is_dir():
@@ -385,7 +429,7 @@ def repair(home: Path) -> list[str]:
     lib = library_root(home)
     old_lib = home / ".agents/skills"
     done = []
-    for t in GLOBAL_TARGETS + PROJECT_TARGETS:
+    for t in global_targets(home) + PROJECT_TARGETS:
         d = home / t
         if not d.is_dir():
             continue

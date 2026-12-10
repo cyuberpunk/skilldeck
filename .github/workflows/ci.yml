@@ -37,6 +37,7 @@ jobs:
           python3 engine/test_skill_manager.py
           python3 engine/test_agents.py
           python3 engine/test_repair.py
+          python3 engine/test_targets.py
 
       - name: Go vet
         run: go vet ./...
