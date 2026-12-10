@@ -363,11 +363,11 @@ at a glance that twelve skills belong to `addyosmani/agent-skills` and five to
 `rewrite-rs/skills`.
 
 ```
-◉ addyosmani/agent-skills                                        12
+◉ addyosmani/agent-skills                        12 skills (1.9k)
   ON global ├─ code-review-and-quality             ━────  189
   ON global ├─ debugging-and-error-recovery        ━────  201
   ON global ╰─ security-and-hardening              ━─────  244
-◉ rewrite-rs/skills                                               5
+◉ rewrite-rs/skills                                 5 skills (0.6k)
   ON global ├─ async-rust                          ━────  104
   ON global ╰─ rust-testing                        ━────   97
 ```
@@ -406,14 +406,14 @@ The list is grouped by scope by default, so the first thing you read is how many
 skills are global, project-only, and idle:
 
 ```
-◉ both                                                          2
+◉ both                                             2 skills (233)
   ├─ find-skills                       ━─────────     81
   ╰─ impeccable                        ━─────────    152
-● global                                                       51
+● global                                          51 skills (15.0k)
   ├─ agent-canvas                      ━─────────     42
   ╰─ async-rust                        ━─────────    104
-○ project                                                       4
-· off                                                          11
+○ project                                          4 skills (0.4k)
+· off                                             11 skills (0)
 ```
 
 Press `t` to cycle the grouping: **scope**, then **collection** (the repo a skill
