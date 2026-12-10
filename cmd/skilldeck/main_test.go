@@ -563,3 +563,84 @@ func TestWorkspaceRailLayout(t *testing.T) {
 		t.Fatalf("rail and right column should close on the same row, got %q", last)
 	}
 }
+
+func TestTreeGroupsSkillsByOwner(t *testing.T) {
+	m := sample()
+	m.tree = true
+	m.skills = []Skill{
+		{Name: "a", Scope: "global", Owners: []string{"DSH", "Claude Code"}},
+		{Name: "b", Scope: "global", Owners: []string{"Claude Code"}},
+		{Name: "c", Scope: "off"},
+	}
+	rows := m.skillRows()
+	var groups []string
+	skills := 0
+	for _, r := range rows {
+		if r.isGroup {
+			groups = append(groups, r.group)
+			continue
+		}
+		skills++
+	}
+	if len(groups) != 3 {
+		t.Fatalf("want 3 groups (two agents and not linked), got %v", groups)
+	}
+	// a belongs to two owners, so it appears twice.
+	if skills != 4 {
+		t.Fatalf("want 4 skill rows, got %d", skills)
+	}
+	if groups[0] != "Claude Code" || groups[1] != "DSH" || groups[2] != "not linked" {
+		t.Fatalf("groups not sorted as expected: %v", groups)
+	}
+}
+
+func TestToggleGroupFoldsAndUnfolds(t *testing.T) {
+	m := sample()
+	m.tree = true
+	m.skills = []Skill{{Name: "a", Scope: "global", Owners: []string{"DSH"}}}
+	before := len(m.skillRows())
+	m.cursor = 0 // the group header
+	m.toggleGroup()
+	after := len(m.skillRows())
+	if after != before-1 {
+		t.Fatalf("folding should hide one child: %d -> %d", before, after)
+	}
+	if _, ok := m.cursorSkill(); ok {
+		t.Fatalf("cursor on a group must not resolve to a skill")
+	}
+	m.toggleGroup()
+	if len(m.skillRows()) != before {
+		t.Fatalf("unfolding should restore the child")
+	}
+}
+
+func TestFlatModeHasNoGroups(t *testing.T) {
+	m := sample()
+	m.tree = false
+	m.skills = []Skill{{Name: "a", Scope: "global", Owners: []string{"DSH"}}}
+	for _, r := range m.skillRows() {
+		if r.isGroup {
+			t.Fatalf("flat mode must not emit group rows")
+		}
+	}
+}
+
+func TestTabStripHiddenWhenRailShows(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	wide := m.View()
+	if strings.Contains(wide, "1 Skills") {
+		t.Fatalf("wide layout should rely on the rail, not the tab strip")
+	}
+	if !strings.Contains(wide, "workspace") {
+		t.Fatalf("wide layout should show the rail")
+	}
+	m.width = 90
+	narrow := m.View()
+	if !strings.Contains(narrow, "1 Skills") {
+		t.Fatalf("narrow layout should show the tab strip")
+	}
+	if strings.Contains(narrow, "workspace") {
+		t.Fatalf("narrow layout should drop the rail")
+	}
+}

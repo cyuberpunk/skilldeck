@@ -192,6 +192,8 @@ skilldeck --profile design --repo ~/project/landing-page
 | `Tab` / `Shift+Tab` | Cycle views smoothly |
 | `1`-`8` | Jump to Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
 | `f` | Cycle the scope filter: all, loaded, global, project, both, off |
+| `Enter` | Fold or unfold the selected owner group |
+| `t` | Switch between grouped tree and flat list |
 | `o` | Agents panel: open the selected agent config dir in your file manager |
 | `O` | Agents panel: open its first skill directory |
 | `c` | Agents panel: copy its config path to the clipboard |
@@ -353,6 +355,15 @@ Press 6 for Versions. Every library skill is compared with the repository it was
 Checks use the GitHub API against the recorded source and are cached for 6 hours, so opening the panel is instant after the first run. Press \`r\` to force a recheck.
 ---
 
+The list is a tree grouped by owner by default: one foldable row per agent that
+reads the skill, then the skills under it. Press `Enter` to fold a group and `t` to
+switch to a flat list. A skill linked into two agents appears under both, because
+both pay for it.
+
+The tab strip hides itself when the terminal is wide enough for the `workspace`
+rail, since the rail already lists every view. Narrow terminals drop the rail and
+bring the tabs back.
+
 ### Which skills are actually loading
 
 The Skills panel answers that directly. Every row carries one pill:
@@ -372,6 +383,7 @@ Press `f` to cycle the scope filter: all, loaded, global, project, both, off. Th
     skilldeck --print skills --scope loaded
     skilldeck --print skills --scope off
     python3 "$ENGINE" scan --repo ~/project/app --scope project
+    skilldeck --print skills --scope off --flat
 
 ### Which agents are installed
 
