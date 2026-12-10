@@ -832,7 +832,14 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			groupIcon := lipgloss.NewStyle().Background(rowBg).Foreground(fg).Render(icon + " ")
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
-			cnt := fmt.Sprintf("%d", r.count)
+			// "12 skills (1.4k)": how many, and what they cost together.
+			total := 0
+			for _, s := range rows {
+				if !s.isGroup && s.group == r.group {
+					total += catalogCostOf(s.skill)
+				}
+			}
+			cnt := fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
 			// Match the skill row width exactly so counts and costs share a column.
 			skillInnerW := curW + nameW + 2 + tokW
 			if barW > 0 {
@@ -1333,6 +1340,17 @@ func (m model) sessionBody(contentW, innerH int) string {
 
 // twoColumns places two blocks side by side, each padded to width. Missing lines
 // on one side become blanks so both blocks end at the same row.
+// humanCost renders a token count with the shortest suffix that keeps a decimal.
+func humanCost(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fm", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1_000)
+	}
+	return fmt.Sprint(n)
+}
+
 func plural(n int) string {
 	if n == 1 {
 		return ""

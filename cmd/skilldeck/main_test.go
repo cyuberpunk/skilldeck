@@ -881,3 +881,26 @@ func TestOverviewConnectListsOnlyAttached(t *testing.T) {
 		t.Fatalf("library-only skill should not appear in connect view")
 	}
 }
+
+func TestHumanCostSuffixes(t *testing.T) {
+	cases := map[int]string{0: "0", 233: "233", 999: "999", 1000: "1.0k", 1533: "1.5k", 1_200_000: "1.2m"}
+	for n, want := range cases {
+		if got := humanCost(n); got != want {
+			t.Fatalf("humanCost(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestGroupHeaderCountsSkillsAndCost(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.group = groupScope
+	m.skills = []Skill{
+		{Name: "a", Scope: "global", CatalogTokens: 100},
+		{Name: "b", Scope: "global", CatalogTokens: 1500},
+	}
+	out := m.View()
+	if !strings.Contains(out, "2 skills (1.6k)") {
+		t.Fatalf("parent should show count and total cost")
+	}
+}
