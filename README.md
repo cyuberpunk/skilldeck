@@ -11,7 +11,7 @@
 
 *Stop paying 20k+ prompt tokens for idle skills and unused MCP tool schemas on every turn.*
 
-[Install](#install) · [Usage](#usage) · [Profiles & Whitelist](#profiles-and-whitelist) · [Power Hacks](#hacks-and-workflows) · [Development](#how-to-develop) · [Contributing](CONTRIBUTING.md)
+[Bahasa Indonesia](README-id.md) · [Install](#install) · [Usage](#usage) · [Profiles & Whitelist](#profiles-and-whitelist) · [Power Hacks](#hacks-and-workflows) · [Development](#how-to-develop) · [Contributing](CONTRIBUTING.md)
 
 <br/>
 
