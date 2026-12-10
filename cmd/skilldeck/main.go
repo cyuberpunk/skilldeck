@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -30,13 +31,15 @@ type Skill struct {
 
 // AgentRow is one installed agent and what it loads right now.
 type AgentRow struct {
-	Key     string `json:"key"`
-	Name    string `json:"name"`
-	Binary  string `json:"binary"`
-	Manager string `json:"manager"`
-	Version string `json:"version"`
-	Skills  int    `json:"skills"`
-	MCP     int    `json:"mcp"`
+	Key        string   `json:"key"`
+	Name       string   `json:"name"`
+	Binary     string   `json:"binary"`
+	Manager    string   `json:"manager"`
+	Version    string   `json:"version"`
+	Home       string   `json:"home"`
+	SkillRoots []string `json:"skillRoots"`
+	Skills     int      `json:"skills"`
+	MCP        int      `json:"mcp"`
 }
 
 type AgentList struct {
@@ -172,6 +175,39 @@ type model struct {
 	msg           string
 	err           error
 	width, height int
+}
+
+// openPath opens a directory in the OS file manager. Tests replace it.
+var openPath = func(dir string) error {
+	var cmd []string
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = []string{"open", dir}
+	case "windows":
+		cmd = []string{"explorer", dir}
+	default:
+		cmd = []string{"xdg-open", dir}
+	}
+	if err := exec.Command(cmd[0], cmd[1:]...).Start(); err != nil {
+		return fmt.Errorf("cannot open %s: %w", dir, err)
+	}
+	return nil
+}
+
+// copyPath puts a path on the clipboard. Tests replace it.
+var copyPath = func(path string) error {
+	var tool string
+	switch runtime.GOOS {
+	case "darwin":
+		tool = "pbcopy"
+	case "windows":
+		tool = "clip"
+	default:
+		tool = "wl-copy"
+	}
+	c := exec.Command(tool)
+	c.Stdin = strings.NewReader(path)
+	return c.Run()
 }
 
 func run(engine string, args ...string) (string, error) {
@@ -601,6 +637,54 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.cursor = 0
 	case "G":
 		m.cursor = max(0, m.listLen()-1)
+	}
+
+	if m.v == vAgents {
+		if m.cursor >= len(m.agents.Agents) {
+			return m, nil
+		}
+		a := m.agents.Agents[m.cursor]
+		switch key {
+		case "down", "j":
+			if m.cursor < m.listLen()-1 {
+				m.cursor++
+			}
+		case "up", "k":
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case "o", "enter":
+			if a.Home == "" {
+				m.msg = a.Name + " has no config directory"
+				return m, nil
+			}
+			if err := openPath(a.Home); err != nil {
+				m.err = err
+				return m, nil
+			}
+			m.msg = "opened " + a.Home
+		case "O":
+			if len(a.SkillRoots) == 0 {
+				m.msg = a.Name + " has no skill directory"
+				return m, nil
+			}
+			if err := openPath(a.SkillRoots[0]); err != nil {
+				m.err = err
+				return m, nil
+			}
+			m.msg = "opened " + a.SkillRoots[0]
+		case "c":
+			path := a.Home
+			if path == "" {
+				path = m.repo
+			}
+			if err := copyPath(path); err != nil {
+				m.err = err
+				return m, nil
+			}
+			m.msg = "copied " + path
+		}
+		return m, nil
 	}
 
 	if m.v == vSession || m.v == vVersions {

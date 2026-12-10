@@ -136,11 +136,17 @@ def detect(home: Path, repo, which=None) -> dict:
             continue
         count, names = skills_in(home, spec["skills"], repo)
         mcp_count, mcp_path = count_mcp(home, spec["mcp"], spec["mcp_kind"])
+        # Only roots that exist, so the UI never offers to open a missing path.
+        roots = [str(home / rel) for rel in spec["skills"] if (home / rel).is_dir()]
+        if repo:
+            roots += [str(repo / rel) for rel in spec.get("projects", [])
+                      if (repo / rel).is_dir() and str(repo / rel) not in roots]
         rows.append({
             "key": spec["key"], "name": spec["name"], "installed": True,
             "binary": binary, "manager": manager_of(binary),
             "version": version_of(binary),
             "home": str(home_dir) if home_dir.is_dir() else "",
+            "skillRoots": roots,
             "skills": count, "skillNames": names,
             "mcp": mcp_count, "mcpConfig": mcp_path,
         })

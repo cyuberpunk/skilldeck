@@ -361,3 +361,85 @@ func TestScopeLabelsSeparateOnFromOff(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentsOpenConfigDir(t *testing.T) {
+	var opened []string
+	origOpen, origCopy := openPath, copyPath
+	defer func() { openPath, copyPath = origOpen, origCopy }()
+	openPath = func(dir string) error { opened = append(opened, dir); return nil }
+	copyPath = func(s string) error { return nil }
+
+	m := sample()
+	m.width, m.height = 126, 36
+	m.v = vAgents
+	m.agents = AgentList{Agents: []AgentRow{
+		{Name: "DSH", Home: "/tmp/dsh-home", SkillRoots: []string{"/tmp/dsh-home/skills"}},
+		{Name: "Bare", Home: ""},
+	}}
+
+	mm, _ := m.Update(key("o"))
+	if len(opened) != 1 || opened[0] != "/tmp/dsh-home" {
+		t.Fatalf("o should open the config dir, got %v", opened)
+	}
+	if mm.(model).msg == "" {
+		t.Fatalf("opening should report what happened")
+	}
+
+	// O opens the first skill root, not the config dir
+	opened = nil
+	mm, _ = mm.(model).Update(key("O"))
+	if len(opened) != 1 || opened[0] != "/tmp/dsh-home/skills" {
+		t.Fatalf("O should open the skill dir, got %v", opened)
+	}
+
+	// An agent without a config dir must say so instead of opening nothing
+	mm, _ = mm.(model).Update(key("j"))
+	opened = nil
+	mm, _ = mm.(model).Update(key("o"))
+	if len(opened) != 0 {
+		t.Fatalf("agent with no home should not open anything, got %v", opened)
+	}
+	if !strings.Contains(mm.(model).msg, "no config directory") {
+		t.Fatalf("expected a clear message, got %q", mm.(model).msg)
+	}
+}
+
+func TestAgentsCopyPath(t *testing.T) {
+	var copied string
+	origCopy := copyPath
+	defer func() { copyPath = origCopy }()
+	copyPath = func(s string) error { copied = s; return nil }
+
+	m := sample()
+	m.width, m.height = 126, 36
+	m.v = vAgents
+	m.agents = AgentList{Agents: []AgentRow{{Name: "DSH", Home: "/tmp/dsh-home"}}}
+	mm, _ := m.Update(key("c"))
+	if copied != "/tmp/dsh-home" {
+		t.Fatalf("c should copy the config dir, got %q", copied)
+	}
+	if !strings.Contains(mm.(model).msg, "copied") {
+		t.Fatalf("copy should report, got %q", mm.(model).msg)
+	}
+}
+
+func TestAgentsOpenFailureSurfacesError(t *testing.T) {
+	origOpen := openPath
+	defer func() { openPath = origOpen }()
+	openPath = func(string) error { return errNotOpenable }
+
+	m := sample()
+	m.v = vAgents
+	m.agents = AgentList{Agents: []AgentRow{{Name: "DSH", Home: "/tmp/dsh-home"}}}
+	mm, _ := m.Update(key("o"))
+	if mm.(model).err == nil {
+		t.Fatalf("a failed open must surface as an error")
+	}
+}
+
+var errNotOpenable = &testError{}
+
+type testError struct{}
+
+func (e *testError) Error() string { return "cannot open" }
+
