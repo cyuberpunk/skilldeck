@@ -37,7 +37,7 @@ Kamu butuh Go 1.24 atau lebih baru, Python 3.10, dan font terminal yang punya gl
 
 ## Alur pemakaian yang mulus
 
-Ini satu hal yang perlu kamu tahu dulu: agent membaca katalog skill dan daftar MCP saat sesi mulai. Perubahan dari skilldeck tidak masuk ke sesi yang sedang berjalan.
+Satu hal yang perlu kamu tahu dulu: DSH membaca ulang folder skill sambil jalan, tetapi memasang server MCP sekali saat start. Jadi skill bisa berubah di tengah sesi, sedangkan server MCP baru butuh restart.
 
 Karena itu, skilldeck dipakai di dua batas sesi, bukan di tengah kerja:
 
@@ -57,17 +57,22 @@ Karena itu, skilldeck dipakai di dua batas sesi, bukan di tengah kerja:
 └───────────────────────────────────────────────────────────────────┘
 ```
 
-Yang paling penting: perubahan skill berlaku di sesi berikutnya dan gratis. Perubahan MCP butuh restart DSH dan mahal, karena prompt prefix dibangun ulang dan cache provider hilang.
+### Kapan perubahannya berlaku
 
-Jadi pakai aturan ini:
+Ini hasil pengukuran di DSH 0.2.1-rc.5, bukan asumsi:
 
-1. Pasang dan lepas skill per tugas. Skill yang tidak di-link tidak dibayar sama sekali.
-2. Pilih profile daripada menyalakan sepuluh skill satu per satu.
-3. Whitelist skill yang tidak boleh mati. Isinya bertahan saat kamu ganti profile.
-4. Kumpulkan perubahan MCP, lalu restart sekali.
-5. Cek biaya sebelum sesi panjang. Panel 5 menunjukkan apa yang akan dikirim tiap agent.
+| Perubahan | Berlaku | Biaya |
+|---|---|---|
+| Skill di-attach, di-detach, atau global on/off | step berikutnya, sesi tetap jalan | gratis |
+| Profile di-apply | step berikutnya | gratis |
+| Whitelist diubah | step berikutnya | gratis |
+| Server MCP lewat MCP manager DSH sendiri | langsung, tool-nya ter-mount tanpa restart | prompt prefix berubah, cache provider hilang |
+| Server MCP lewat skilldeck | setelah DSH restart | sama, ditambah restart |
 
-skilldeck tidak bisa memuat ulang agent yang sedang jalan. Tidak ada agent yang menyediakan hook untuk itu, jadi ini batasan yang sama untuk semua tool sejenis.
+Cara mengukurnya: satu skill percobaan ditulis ke `~/.dsh/skills`, lalu dipanggil lewat tool `skill` di sesi yang sama. Panggilan pertama gagal, step berikutnya berhasil. Setelah dihapus, skill itu hilang di step berikutnya. Jadi sesi yang sedang jalan memang menerima perubahan skill, hanya saja baru terpakai satu step setelahnya.
+
+MCP berbeda. DSH memasang semua server saat start dan menyimpannya di memori. Menulis `mcp_manager.json` di belakangnya hanya berlaku saat DSH dibuka lagi, dan selama DSH jalan, dia bisa menulis ulang file itu dari memori, jadi toggle bisa kembali sendiri. Kalau server di-toggle dari MCP manager DSH, tool-nya langsung ter-mount tanpa restart.
+Yang tidak bisa dilakukan skilldeck: menulis MCP di belakang DSH yang sedang jalan. Untuk itu pakai MCP manager DSH, atau tutup DSH lalu toggle dan buka lagi.
 
 ## Tampilan dan tombol
 

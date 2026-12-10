@@ -34,7 +34,7 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
 
 ## The seamless loop
 
-One fact drives the whole design: **an agent reads its skill catalog and its MCP server list when it starts.** Nothing you change from skilldeck lands in a session that is already running.
+One fact shapes the whole design: DSH re-scans skill directories as it runs, but it mounts MCP servers once at startup. So skills can change mid-session, while a new MCP server needs a restart.
 
 So skilldeck is used at two boundaries, not in the middle of work:
 
@@ -58,14 +58,20 @@ So skilldeck is used at two boundaries, not in the middle of work:
 
 ### What takes effect when
 
-| Change | Applies at | Cost of applying |
-|---|---|---|
-| Skill attached, detached, global on/off | next session start | free, the catalog is re-read |
-| Profile applied | next session start | free |
-| Whitelist edited | next session start | free |
-| MCP server toggled | next DSH process start | **expensive**: the prompt prefix is rebuilt, so the provider cache is lost |
+Measured on DSH 0.2.1-rc.5, not assumed:
 
-That asymmetry is the reason the loop exists. Skill changes are cheap enough to make per task. MCP changes are not, so collect them and pay one restart.
+| Change | Applies at | Cost |
+|---|---|---|
+| Skill attached, detached, global on/off | the next agent step, while the session keeps running | free |
+| Profile applied | the next agent step | free |
+| Whitelist edited | the next agent step | free |
+| MCP server toggled, through DSH's own MCP manager | immediately, the tool mounts without a restart | the prompt prefix changes, provider cache is lost |
+| MCP server toggled, through skilldeck | after a DSH restart | same, plus a restart |
+
+How the skill result was measured: a probe skill was written into `~/.dsh/skills`, then loaded through the `skill` tool in the same session. The first call failed, the next step loaded it. Removed again, it disappeared on the next step. So a running session does pick up skill changes; it just does not pay for them until the step after.
+
+MCP is different: DSH mounts servers at startup and keeps them in memory. Writing `mcp_manager.json` behind its back only takes effect at the next launch, and while DSH runs it can rewrite that file from memory, so the toggle may silently revert. Doing the same toggle inside DSH's MCP manager mounts the server immediately and needs no restart.
+That asymmetry is the reason the loop exists. Skill changes are cheap enough to make per step. MCP changes rebuild the prompt prefix, so collect them and pay one rebuild.
 
 ### Practical rules
 
