@@ -790,12 +790,11 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 	}
 
-	// Inner row budget (accounting for 2 caps when selectedRow wraps it).
 	innerMax := max(contentW-2, 20)
 	const (
-		curW   = 2  // "❯ " or "  "
-		badgeW = 10 // icon + space + "project"
-		tokW   = 6  // " 21.8k"
+		curW  = 2 // "❯ " or "  "
+		iconW = 2 // scope logo or chain, plus its gap
+		tokW  = 6 // " 21.8k"
 	)
 	barW := 10
 	if innerMax < 54 {
@@ -803,32 +802,33 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	} else if innerMax < 64 {
 		barW = 7
 	}
-	// A group header already names the scope, so grouped rows drop the scope cell
-	// and spend those columns on the skill name instead.
-	cellW := badgeW
-	if m.group != groupFlat {
-		cellW = 0
+	// Agent tags name the roots a skill is linked into, so the list says where it
+	// lives instead of only that it exists.
+	tagsMax := 0
+	for _, r := range rows {
+		if r.isGroup {
+			continue
+		}
+		if n := lipgloss.Width(m.rootTags(r.skill)); n > tagsMax {
+			tagsMax = n
+		}
 	}
-	// Row width is cur + scope cell + gap + name + gap + meter + gap + cost. The
-	// tree connector lives inside the name cell, so it must not shrink that budget.
-	fixed := curW + tokW + 2
-	if cellW > 0 {
-		fixed += cellW + 1
+	tagsW := 0
+	if innerMax >= 52 && tagsMax > 0 {
+		tagsW = min(tagsMax+1, 17)
+		// Names and the agents that own them matter more than the meter.
+		barW = 0
 	}
+
+	fixed := curW + iconW + tokW + 2 + tagsW
 	if barW > 0 {
 		fixed += barW + 1
 	}
 	nameW := max(innerMax-fixed, 12)
 
-	// The connector lives inside the name cell, so the header lines up with the
-	// rows and never with the tree markers.
-	hdr := "  "
-	if cellW > 0 {
-		hdr += padRight("SCOPE", cellW) + " " + padRight("SKILL", nameW)
-	} else {
-		// Grouped rows put the connector inside the name cell, so the header keeps
-		// that indent and matches the row width exactly.
-		hdr += "   " + padRight("SKILL", nameW-3)
+	hdr := "  " + strings.Repeat(" ", iconW) + padRight("SKILL", nameW)
+	if tagsW > 0 {
+		hdr += padRight("ROOTS", tagsW)
 	}
 	if barW > 0 {
 		hdr += " " + padRight("COST", barW+1+tokW)
@@ -856,8 +856,6 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		if r.isGroup {
-			// Group header: one icon that doubles as the fold state, the group name,
-			// then how many skills it holds, right aligned with the cost column.
 			fg, _ := scopeColors(r.group)
 			icon := scopeIcon(r.group)
 			if m.group != groupScope {
@@ -870,7 +868,6 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			groupIcon := lipgloss.NewStyle().Background(rowBg).Foreground(fg).Render(icon + " ")
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
-			// "12 skills (1.4k)": how many, and what they cost together.
 			total := 0
 			for _, s := range rows {
 				if !s.isGroup && s.group == r.group {
@@ -878,8 +875,10 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				}
 			}
 			cnt := fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
-			// Match the skill row width exactly so counts and costs share a column.
-			skillInnerW := curW + nameW + 2 + tokW
+			skillInnerW := curW + iconW + nameW + 2 + tokW
+			if tagsW > 0 {
+				skillInnerW += tagsW
+			}
 			if barW > 0 {
 				skillInnerW += barW + 1
 			}
@@ -899,14 +898,16 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		s := r.skill
-		pillStr := ""
-		if cellW > 0 {
-			pillStr = scopeCell(s.Scope, rowBg, cellW) + sp
+		// The logo before the name says what this row is: a real copy installed in
+		// place, or a chain back into the library.
+		kind := storageKind(s)
+		logo := scopeIcon(s.Scope)
+		if kind == "link" {
+			logo = "⛓"
 		}
+		logoFg, _ := scopeColors(s.Scope)
+		logoCell := lipgloss.NewStyle().Background(rowBg).Foreground(logoFg).Render(logo + " ")
 
-		// Tree connectors: a rounded corner for the last child, a branch above it.
-		// The guide is dim so the eye follows the skill names, not the lines.
-		indent := ""
 		guide := ""
 		if m.group != groupFlat {
 			if r.last {
@@ -914,9 +915,11 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			} else {
 				guide = "├─ "
 			}
-			indent = guide
 		}
-		nameAvail := max(nameW-lipgloss.Width(indent), 8)
+		nameAvail := max(nameW-lipgloss.Width(guide), 8)
+		if tagsW > 0 {
+			nameAvail = max(nameAvail-1, 8)
+		}
 		var nameCell string
 		if s.Whitelisted && nameAvail >= 18 {
 			pin := rowPill("★ always", cAmber, cAmberBg, rowBg, true)
@@ -947,6 +950,13 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			nameCell = line + ns.Render(padRight(s.Name, nameAvail))
 		}
 
+		tagsCell := ""
+		if tagsW > 0 {
+			tags := truncate(m.rootTags(s), tagsW-1)
+			tagsCell = lipgloss.NewStyle().Background(rowBg).Foreground(cViolet).
+				Render(padRight(tags, tagsW))
+		}
+
 		toks := catalogCostOf(s)
 		tokFg := cMuted
 		if selected {
@@ -958,9 +968,10 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		barFg, _ := scopeColors(s.Scope)
 		var inner string
 		if barW > 0 {
-			inner = cur + pillStr + nameCell + sp + barOn(toks, maxTok, barW, barFg, rowBg) + sp + tokStr
+			inner = cur + logoCell + nameCell + tagsCell + sp +
+				barOn(toks, maxTok, barW, barFg, rowBg) + sp + tokStr
 		} else {
-			inner = cur + pillStr + nameCell + sp + tokStr
+			inner = cur + logoCell + nameCell + tagsCell + sp + tokStr
 		}
 		if selected {
 			b.WriteString(selectedRow(inner, contentW) + "\n")
