@@ -688,24 +688,19 @@ func TestTreeUsesRoundedCorners(t *testing.T) {
 	}
 }
 
-func TestGroupMarkersAreRounded(t *testing.T) {
+func TestGroupHeadersCarryNoIcon(t *testing.T) {
+	// Icons moved to the name suffix, so a group header is plain text.
 	m := sample()
 	m.width, m.height = 126, 40
-	m.group = groupCollection
-	m.skills = []Skill{
-		{Name: "one", Scope: "global", Owner: "a/one"},
-	}
+	m.group = groupScope
+	m.skills = []Skill{{Name: "one", Scope: "global", Global: []string{".dsh/skills"}}}
 	out := m.View()
-	if !strings.Contains(out, "\u25c9 a/one") {
-		t.Fatalf("expanded group needs a filled circle")
-	}
-	m.collapsed = map[string]bool{"a/one": true}
-	out = m.View()
-	if !strings.Contains(out, "\u25cb a/one") {
-		t.Fatalf("collapsed group needs a ring")
-	}
-	if strings.Contains(out, "\u25be") || strings.Contains(out, "\u25b8") {
-		t.Fatalf("triangles should be gone")
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "global") && !strings.Contains(line, "one") {
+			if strings.Contains(line, "\u25c9") || strings.Contains(line, "\u25cb") {
+				t.Fatalf("group header should be plain: %q", line)
+			}
+		}
 	}
 }
 
@@ -754,31 +749,61 @@ func TestScopeCellIsFixedWidth(t *testing.T) {
 	}
 }
 
-func TestGroupedRowsCarryScopeLogo(t *testing.T) {
+func TestRowsCarryIconOnlyWhenItMeansSomething(t *testing.T) {
 	m := sample()
-	m.width, m.height = 126, 40
+	m.width, m.height = 150, 40
 	m.group = groupScope
-	m.skills = []Skill{{Name: "one", Scope: "global", Global: []string{".dsh/skills"}, Links: map[string]string{".dsh/skills": "dir"}}}
-	out := m.View()
-	if strings.Contains(out, "ON global") {
-		t.Fatalf("pill text should be gone")
+	m.skills = []Skill{
+		{Name: "plain", Scope: "global", Global: []string{".dsh/skills"}, Links: map[string]string{".dsh/skills": "dir"}},
+		{Name: "linked", Scope: "global", Global: []string{".claude/skills"}, Links: map[string]string{".claude/skills": "link"}},
+		{Name: "shared", Scope: "both", Global: []string{".dsh/skills"}, Project: []string{".claude/skills"},
+			Links: map[string]string{".dsh/skills": "dir", ".claude/skills": "link"}},
 	}
+	out := m.View()
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "one") {
-			if !strings.Contains(line, "\u25cf") {
-				t.Fatalf("row should start with the scope logo: %q", line)
+		if strings.Contains(line, "plain") && strings.Contains(line, "\u251c\u2500") {
+			if strings.Contains(line, "\u25cf") {
+				t.Fatalf("a plain global row needs no icon: %q", line)
+			}
+		}
+		if strings.Contains(line, "linked") {
+			if !strings.Contains(line, "\u21aa") {
+				t.Fatalf("a symlinked row needs the chain: %q", line)
+			}
+		}
+		if strings.Contains(line, "shared") {
+			if !strings.Contains(line, "\u25c9") {
+				t.Fatalf("a both row needs the filled circle: %q", line)
 			}
 		}
 	}
 }
 
+func TestBothGroupFoldsIntoProject(t *testing.T) {
+	m := sample()
+	m.repo = "/Users/x/project/franplus"
+	m.group = groupScope
+	m.skills = []Skill{
+		{Name: "shared", Scope: "both", Global: []string{".dsh/skills"}, Project: []string{".claude/skills"}},
+		{Name: "proj", Scope: "project", Project: []string{".claude/skills"}},
+	}
+	var groups []string
+	for _, r := range m.skillRows() {
+		if r.isGroup {
+			groups = append(groups, r.group)
+		}
+	}
+	if strings.Join(groups, ",") != "project" {
+		t.Fatalf("both should fold into project, got %v", groups)
+	}
+}
 func TestLinkedSkillUsesChainLogo(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 40
 	m.group = groupScope
 	m.skills = []Skill{{Name: "linked", Scope: "global", Global: []string{".claude/skills"}, Links: map[string]string{".claude/skills": "link"}}}
 	out := m.View()
-	if !strings.Contains(out, "\u26d3") {
+	if !strings.Contains(out, "\u21aa") {
 		t.Fatalf("a symlinked skill should show the chain logo")
 	}
 }

@@ -234,6 +234,21 @@ func (m model) railLegend(w int) string {
 		b.WriteString(icon + " " + label + strings.Repeat(" ", gap) + count + "\n")
 	}
 
+	// The chain mark in the list needs a legend too, or it is just a glyph.
+	links := 0
+	for _, s := range m.skills {
+		if storageKind(s) == "link" {
+			links++
+		}
+	}
+	if links > 0 {
+		icon := lipgloss.NewStyle().Foreground(cTeal).Render("↪")
+		label := lipgloss.NewStyle().Foreground(cTeal).Render("symlink")
+		count := stMuted.Render(fmt.Sprint(links))
+		gap := max(w-lipgloss.Width(icon)-1-lipgloss.Width(label)-lipgloss.Width(count), 1)
+		b.WriteString(icon + " " + label + strings.Repeat(" ", gap) + count + "\n")
+	}
+
 	b.WriteString(stRule.Render(strings.Repeat("─", max(w, 6))) + "\n")
 	b.WriteString(stMuted.Render("MCP  ") + stSub.Render(fmt.Sprintf("%d/%d on", mcpOn, len(m.mcp))) + "\n")
 	b.WriteString(stMuted.Render("GROUP ") + stSub.Render(m.group.String()) + "\n")
@@ -805,9 +820,9 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 	innerMax := max(contentW-2, 20)
 	const (
-		curW  = 2 // "❯ " or "  "
-		iconW = 2 // scope logo or chain, plus its gap
-		tokW  = 6 // " 21.8k"
+		curW = 2 // "❯ " or "  "
+		sufW = 2 // " ◉" or " ↪" after the name
+		tokW = 6 // " 21.8k"
 	)
 	barW := 10
 	if innerMax < 54 {
@@ -833,13 +848,13 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		barW = 0
 	}
 
-	fixed := curW + iconW + tokW + 2 + tagsW
+	fixed := curW + sufW + tokW + 2 + tagsW
 	if barW > 0 {
 		fixed += barW + 1
 	}
 	nameW := max(innerMax-fixed, 12)
 
-	hdr := "  " + strings.Repeat(" ", iconW) + padRight("SKILL", nameW)
+	hdr := "  " + padRight("SKILL", nameW)
 	if tagsW > 0 {
 		hdr += padRight("AGENTS", tagsW)
 	}
@@ -869,20 +884,6 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		if r.isGroup {
-			fg, _ := scopeColors(r.group)
-			icon := scopeIcon(r.group)
-			if m.group != groupScope {
-				icon = "◉"
-				fg = cSubtext
-			}
-			if r.collapsed {
-				icon = "○"
-			}
-			groupIcon := lipgloss.NewStyle().Background(rowBg).Foreground(fg).Render(icon + " ")
-			if m.group == groupScope && r.group == "project" {
-				// The path is the header; an icon would repeat it.
-				groupIcon = lipgloss.NewStyle().Background(rowBg).Render("  ")
-			}
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
 			total := 0
@@ -892,14 +893,14 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				}
 			}
 			cnt := fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
-			skillInnerW := curW + iconW + nameW + 2 + tokW
+			skillInnerW := curW + nameW + 2 + tokW
 			if tagsW > 0 {
 				skillInnerW += tagsW
 			}
 			if barW > 0 {
 				skillInnerW += barW + 1
 			}
-			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - lipgloss.Width(groupIcon) - 2
+			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - 2
 			var headCell string
 			headW := 0
 			if m.group == groupScope && r.group == "project" {
@@ -914,8 +915,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				path := "/project/" + parts[len(parts)-1] + "/"
 				endTxt := "/skills"
 				gapAfter := func(c string) int {
-					return max(innerMax-lipgloss.Width(cur)-lipgloss.Width(c)-
-						lipgloss.Width(groupIcon)-2, 12)
+					return max(innerMax-lipgloss.Width(cur)-lipgloss.Width(c)-2, 12)
 				}
 				// Folders outrank the count: if all of them do not fit beside the
 				// count, drop the count and use the whole row.
@@ -934,15 +934,22 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				headCell = stMuted.Render(path) +
 					lipgloss.NewStyle().Background(rowBg).Foreground(cRose).Render(tail) +
 					stMuted.Render(endTxt)
-				headW = lipgloss.Width(path + tail + endTxt)
+				headW = lipgloss.Width(path+tail+endTxt) + 2
 			} else {
 				head := truncate(r.group, max(room, 8))
-				headCell = label.Render(head)
+				// A scope section is coloured like its rows, so "global" reads green
+				// and "off" reads grey.
+				if m.group == groupScope {
+					fg, _ := scopeColors(r.group)
+					headCell = lipgloss.NewStyle().Background(rowBg).Foreground(fg).
+						Bold(true).Render(head)
+				} else {
+					headCell = label.Render(head)
+				}
 				headW = lipgloss.Width(head)
 			}
-			gap := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(groupIcon) -
-				headW - lipgloss.Width(cnt)
-			inner := cur + groupIcon + headCell +
+			gap := skillInnerW - lipgloss.Width(cur) - headW - lipgloss.Width(cnt)
+			inner := cur + headCell +
 				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
 				count.Render(cnt)
 			if selected {
@@ -956,17 +963,22 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		s := r.skill
 		// The logo before the name says what this row is: a real copy installed in
 		// place, or a chain back into the library.
+		// Two things earn a mark, and both sit after the name so names stay aligned:
+		// a skill that is both global and project, and a symlink.
 		kind := storageKind(s)
-		logo := scopeIcon(s.Scope)
-		if kind == "link" {
-			logo = "⛓"
+		suffix := ""
+		suffixFg, _ := scopeColors(s.Scope)
+		switch {
+		case s.Scope == "both":
+			suffix = " ◉"
+		case kind == "link":
+			// U+21AA ships with every monospace font; the chain emoji does not.
+			suffix = " ↪"
 		}
-		logoFg, _ := scopeColors(s.Scope)
-		logoCell := lipgloss.NewStyle().Background(rowBg).Foreground(logoFg).Render(logo + " ")
-		if m.group == groupScope && r.group == "project" {
-			// Inside the project section the scope is given, so the logo would repeat it.
-			logoCell = lipgloss.NewStyle().Background(rowBg).Render("  ")
+		if suffix == "" {
+			suffix = "  "
 		}
+		suffixCell := lipgloss.NewStyle().Background(rowBg).Foreground(suffixFg).Render(suffix)
 
 		guide := ""
 		if m.group != groupFlat {
@@ -976,7 +988,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				guide = "├─ "
 			}
 		}
-		nameAvail := max(nameW-lipgloss.Width(guide), 8)
+		nameAvail := max(nameW-lipgloss.Width(guide)-sufW, 8)
 		if tagsW > 0 {
 			nameAvail = max(nameAvail-1, 8)
 		}
@@ -992,7 +1004,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			if guide != "" {
 				line = lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(guide)
 			}
-			nameCell = line + ns.Render(padRight(s.Name, textW)) + sp + pin
+			nameCell = line + ns.Render(padRight(s.Name, textW)) + suffixCell + sp + pin
 		} else {
 			ns := lipgloss.NewStyle().Background(rowBg)
 			switch {
@@ -1007,14 +1019,14 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			if guide != "" {
 				line = lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(guide)
 			}
-			nameCell = line + ns.Render(padRight(s.Name, nameAvail))
+			nameCell = line + ns.Render(padRight(s.Name, nameAvail)) + suffixCell
 		}
 
 		tagsCell := ""
 		if tagsW > 0 {
 			label := truncate(folderLabel(m.folderCount(s)), tagsW-1)
 			tagsCell = lipgloss.NewStyle().Background(rowBg).Foreground(cViolet).
-				Render(padRight(label, tagsW))
+				Render(" " + padRight(label, tagsW-1))
 		}
 
 		toks := catalogCostOf(s)
@@ -1028,10 +1040,10 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		barFg, _ := scopeColors(s.Scope)
 		var inner string
 		if barW > 0 {
-			inner = cur + logoCell + nameCell + tagsCell + sp +
+			inner = cur + nameCell + tagsCell + sp +
 				barOn(toks, maxTok, barW, barFg, rowBg) + sp + tokStr
 		} else {
-			inner = cur + logoCell + nameCell + tagsCell + sp + tokStr
+			inner = cur + nameCell + tagsCell + sp + tokStr
 		}
 		if selected {
 			b.WriteString(selectedRow(inner, contentW) + "\n")
