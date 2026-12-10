@@ -140,7 +140,14 @@ func (m model) tabBar(w int) string {
 			parts = append(parts, softPill(label, cSubtext, cTabIdle))
 		}
 	}
-	return truncate(strings.Join(parts, " "), w)
+	line := strings.Join(parts, " ")
+	if m.scope != "" {
+		line += "  " + softPill("scope: "+m.scope, cTeal, cMintBg)
+	}
+	if m.filter != "" && !m.typing {
+		line += "  " + softPill("/ "+m.filter, cAmber, cAmberBg)
+	}
+	return truncate(line, w)
 }
 
 type navItem struct {
@@ -158,17 +165,21 @@ func navItems() []navItem {
 		{vUsage, "4", "u", "Usage"},
 		{vSession, "5", "e", "Session"},
 		{vVersions, "6", "v", "Versions"},
-		{vHelp, "7", "?", "Help"},
+		{vAgents, "7", "a", "Agents"},
+		{vHelp, "8", "?", "Help"},
 	}
 }
 
 // navSidebar renders the left navigation pane with rounded active capsules,
 // live counts, and pinned whitelist items.
 func (m model) navSidebar(w, innerH int) string {
-	globalCount := 0
+	onCount, offCount := 0, 0
 	for _, s := range m.skills {
-		if s.Status == "global" {
-			globalCount++
+		switch s.Scope {
+		case "global", "project", "both":
+			onCount++
+		case "off":
+			offCount++
 		}
 	}
 	mcpOn := 0
@@ -179,12 +190,13 @@ func (m model) navSidebar(w, innerH int) string {
 	}
 
 	counts := map[view]string{
-		vSkills:   fmt.Sprintf("%d/%d", globalCount, len(m.skills)),
+		vSkills:   fmt.Sprintf("%d/%d", onCount, onCount+offCount),
 		vProfiles: fmt.Sprint(len(m.profiles)),
 		vMCP:      fmt.Sprintf("%d/%d", mcpOn, len(m.mcp)),
 		vUsage:    usageCountLabel(m.usage),
 		vSession:  fmt.Sprint(len(m.preview.Agents)),
 		vVersions: fmt.Sprintf("%d/%d", m.versions.Counts["current"], len(m.versions.Items)),
+		vAgents:   fmt.Sprint(len(m.agents.Agents)),
 		vHelp:     "",
 	}
 
@@ -256,9 +268,9 @@ func (m model) inspector(w, innerH int) string {
 			return stMuted.Render("Select a skill to inspect")
 		}
 		s := rows[m.cursor]
-		fg, bg := stateColors(s.Status)
+		fg, bg := scopeColors(s.Scope)
 		b.WriteString(stTitle.Render(truncate(s.Name, w)) + "\n")
-		badges := pill(strings.TrimSpace(stateLabel(s.Status)), fg, bg)
+		badges := pill(scopeLabel(s.Scope), fg, bg)
 		if s.Whitelisted {
 			badges += " " + pill("★ always", cAmber, cAmberBg)
 		}
@@ -347,6 +359,30 @@ func (m model) inspector(w, innerH int) string {
 		b.WriteString(stMuted.Render("SKILLS ") + stValue.Render(fmt.Sprint(len(m.usage.Counts))) + "\n\n")
 		b.WriteString(stMuted.Render(wrapText("Counts explicit skill tool invocations across DSH, Claude, and OMP logs.", w)))
 
+	case vAgents:
+		if len(m.agents.Agents) == 0 || m.cursor >= len(m.agents.Agents) {
+			return stMuted.Render("Select an agent")
+		}
+		a := m.agents.Agents[m.cursor]
+		b.WriteString(stTitle.Render(truncate(a.Name, w)) + "\n")
+		if a.Manager != "" {
+			b.WriteString(softPill(a.Manager, cViolet, cViolBg) + "\n")
+		} else {
+			b.WriteString(softPill("config only", cOffFg, cOffBg) + "\n\n")
+		}
+		b.WriteString("\n" + stMuted.Render("SKILLS ") + stValue.Render(fmt.Sprint(a.Skills)) +
+			stMuted.Render("  MCP ") + stValue.Render(fmt.Sprint(a.MCP)) + "\n")
+		if a.Version != "" {
+			b.WriteString(stMuted.Render("VERSION\n") + stSub.Render(wrapText(a.Version, w)) + "\n")
+		}
+		if a.Binary != "" {
+			b.WriteString("\n" + stMuted.Render("BINARY\n") + stSub.Render(wrapText(a.Binary, w)) + "\n")
+		} else {
+			b.WriteString("\n" + stMuted.Render(wrapText("Detected from its config directory; the command is not on PATH.", w)) + "\n")
+		}
+		b.WriteString("\n" + stRule.Render(strings.Repeat("─", w)) + "\n")
+		b.WriteString(stMuted.Render(wrapText("Counts come from the skill roots this agent reads. Only installed agents are listed.", w)))
+
 	case vSession:
 		names := make([]string, 0, len(m.preview.Agents))
 		for n := range m.preview.Agents {
@@ -420,7 +456,7 @@ func (m model) overview(w, innerH int) string {
 
 	globalTokens, globalCount := 0, 0
 	for _, s := range m.skills {
-		if s.Status == "global" {
+		if s.Scope == "global" || s.Scope == "both" {
 			globalCount++
 			globalTokens += (s.Bytes + 3) / 4
 		}
@@ -492,6 +528,9 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 	case vSession:
 		return "session preview", "what each agent sends at chat start", "", m.sessionBody(contentW, innerH),
 			"j/k agent   u refresh   tab view   1-7 jump   q quit"
+	case vAgents:
+		return "installed agents", "detected from PATH and config dirs", "", m.agentsBody(contentW, innerH),
+			"j/k move   tab view   1-8 jump   q quit"
 	case vVersions:
 		v := m.versions
 		return "skill versions", fmt.Sprintf("%d current · %d outdated", v.Counts["current"], v.Counts["outdated"]),
@@ -500,14 +539,20 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 	}
 	body, br := m.skillBody(contentW, innerH)
 	rows := m.visible()
-	global := 0
+	on, off := 0, 0
 	for _, s := range m.skills {
-		if s.Status == "global" {
-			global++
+		if s.Scope == "global" || s.Scope == "project" || s.Scope == "both" {
+			on++
+		} else if s.Scope == "off" {
+			off++
 		}
 	}
-	return "skills", fmt.Sprintf("%d global · %d shown", global, len(rows)), br, body,
-		"space global   ! always   a attach   d detach   / filter   tab view   1-5 jump   q quit"
+	head := fmt.Sprintf("%d on · %d off · %d shown", on, off, len(rows))
+	if m.scope != "" {
+		head = "scope " + m.scope + " · " + head
+	}
+	return "skills", head, br, body,
+		"f scope   space toggle   ! pin   a attach   d detach   / filter   tab view   1-8 jump   q quit"
 }
 
 func (m model) skillBody(contentW, innerH int) (string, string) {
@@ -527,7 +572,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 	maxTok := 1
 	for _, s := range rows {
-		if t := (s.Bytes + 3) / 4; t > maxTok {
+		if t := catalogCostOf(s); t > maxTok {
 			maxTok = t
 		}
 	}
@@ -535,9 +580,9 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	// Inner row budget (accounting for 2 caps when selectedRow wraps it).
 	innerMax := max(contentW-2, 20)
 	const (
-		curW   = 2 // "❯ " or "  "
-		badgeW = 9 //  + 7 + 
-		tokW   = 6 // " 21.8k"
+		curW   = 2  // "❯ " or "  "
+		badgeW = 11 // caps + "ON global"
+		tokW   = 6  // " 21.8k"
 	)
 	barW := 10
 	if innerMax < 54 {
@@ -551,7 +596,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	}
 	nameW := max(innerMax-fixed, 12)
 
-	hdr := "    " + padRight("STATUS", badgeW-1) + " " + padRight("SKILL", nameW)
+	hdr := "    " + padRight("ACTIVE", badgeW-1) + " " + padRight("SKILL", nameW)
 	if barW > 0 {
 		hdr += " " + padRight("COST", barW+1+tokW)
 	} else {
@@ -565,7 +610,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	end := min(offset+limit, len(rows))
 	for i := offset; i < end; i++ {
 		s := rows[i]
-		fg, bg := stateColors(s.Status)
+		fg, bg := scopeColors(s.Scope)
 		selected := i == m.cursor && m.focus == fMain
 		rowBg := cCanvas
 		if selected {
@@ -578,7 +623,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
 		}
 
-		pillStr := rowPill(stateLabel(s.Status), fg, bg, rowBg, true)
+		pillStr := rowPill(scopeLabel(s.Scope), fg, bg, rowBg, true)
 
 		var nameCell string
 		if s.Whitelisted && nameW >= 18 {
@@ -596,7 +641,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			switch {
 			case selected:
 				ns = ns.Foreground(cText).Bold(true)
-			case s.Status == "global":
+			case s.Scope == "global" || s.Scope == "both":
 				ns = ns.Foreground(cText)
 			default:
 				ns = ns.Foreground(cSubtext)
@@ -863,9 +908,17 @@ func (m model) helpBody(contentW int) string {
 			{"j / k", "move cursor down / up"},
 			{"h / l", "switch focus between sidebar and list"},
 			{"tab", "cycle views smoothly (shift+tab reverses)"},
-			{"1 - 5", "jump directly to Skills / Profiles / MCP / Usage / Help"},
-			{"/", "filter skills by name or status"},
+			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
+			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
+			{"/", "filter skills by name"},
 			{"esc", "clear filter and return to skills"},
+		}},
+		{"SCOPE", [][2]string{
+			{"ON global", "loaded into every session of every agent"},
+			{"ON proj", "loaded only inside the current repository"},
+			{"ON both", "global and this repository"},
+			{"OFF", "in the library, linked nowhere, never loads"},
+			{"BROKEN", "a link points at a missing directory"},
 		}},
 		{"ACTIONS", [][2]string{
 			{"space", "toggle global on/off or MCP server (confirms)"},
@@ -1118,6 +1171,99 @@ func (m model) versionsBody(contentW, innerH int) string {
 	return b.String()
 }
 
+
+// agentsBody lists coding agents detected on this machine, with what each one
+// loads right now. Only installed agents appear.
+func (m model) agentsBody(contentW, innerH int) string {
+	if len(m.agents.Agents) == 0 {
+		return "\n" + stSub.Render("No coding agents detected on this machine.")
+	}
+	maxSkills := 1
+	for _, a := range m.agents.Agents {
+		if a.Skills > maxSkills {
+			maxSkills = a.Skills
+		}
+	}
+	innerMax := max(contentW-2, 20)
+	// Column widths match the row layout exactly: cursor, name, manager pill,
+	// skill count, load meter, version.
+	const (
+		curW = 2
+		nameW = 16
+		mgrW = 8 // pill label 6 plus two caps
+		numW = 6
+	)
+	barW := 10
+	if innerMax < 62 {
+		barW = 0
+	}
+	fixed := curW + nameW + 1 + mgrW + 1 + numW + 1
+	if barW > 0 {
+		fixed += barW + 1
+	}
+	verW := max(innerMax-fixed, 10)
+
+	hdr := padRight("AGENT", curW+nameW) + " " + padRight("MANAGER", mgrW) + " " +
+		fmt.Sprintf("%*s", numW, "SKILLS") + " "
+	if barW > 0 {
+		hdr += padRight("LOAD", barW) + " "
+	}
+	hdr += padRight("VERSION", verW)
+
+	var b strings.Builder
+	b.WriteString(stMuted.Render(hdr) + "\n")
+	b.WriteString(stRule.Render(strings.Repeat("─", contentW)) + "\n")
+
+	limit := max(innerH-2, 3)
+	for i := 0; i < min(len(m.agents.Agents), limit); i++ {
+		a := m.agents.Agents[i]
+		selected := i == m.cursor && m.focus == fMain
+		rowBg := cCanvas
+		if selected {
+			rowBg = cRowSel
+		}
+		sp := lipgloss.NewStyle().Background(rowBg).Render(" ")
+		cur := lipgloss.NewStyle().Background(rowBg).Render("  ")
+		if selected {
+			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
+		}
+		ns := lipgloss.NewStyle().Background(rowBg).Foreground(cText)
+		if selected {
+			ns = ns.Bold(true)
+		} else {
+			ns = ns.Foreground(cSubtext)
+		}
+		mgr := a.Manager
+		if mgr == "" {
+			mgr = "-"
+		}
+		mgrPill := rowPill(truncate(mgr, mgrW-2), cViolet, cViolBg, rowBg, false)
+		// Pad after the pill so the column stays aligned without stretching the pill.
+		if gap := mgrW - lipgloss.Width(mgrPill); gap > 0 {
+			mgrPill += lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", gap))
+		}
+		inner := cur + ns.Render(padRight(a.Name, nameW)) + sp + mgrPill + sp +
+			lipgloss.NewStyle().Foreground(cText).Background(rowBg).
+				Render(fmt.Sprintf("%*d", numW, a.Skills)) + sp
+		if barW > 0 {
+			inner += barOn(a.Skills, maxSkills, barW, cMint, rowBg) + sp
+		}
+		ver := a.Version
+		if ver == "" {
+			ver = "-"
+		}
+		inner += lipgloss.NewStyle().Foreground(cMuted).Background(rowBg).
+			Render(padRight(truncate(ver, verW), verW))
+		if selected {
+			b.WriteString(selectedRow(inner, contentW) + "\n")
+		} else {
+			b.WriteString(" " + inner + "\n")
+		}
+	}
+	b.WriteString(stMuted.Render(fmt.Sprintf("\n%d agents detected. Skills counted per agent root.", len(m.agents.Agents))))
+	return b.String()
+}
+
 func usageCountLabel(u Usage) string {
 	if len(u.Counts) == 0 {
 		return "30d"
@@ -1134,20 +1280,28 @@ func catalogCostOf(s Skill) int {
 	return (s.Bytes + 3) / 4
 }
 
-func stateLabel(s string) string {
-	switch s {
+// scopeLabel renders the pill text. ON means the skill is in a prompt right
+// now; OFF means it exists in the library and loads nowhere.
+func scopeLabel(scope string) string {
+	switch scope {
 	case "global":
-		return "global "
-	case "project-only":
-		return "project"
-	case "dangling":
-		return "broken "
+		return "ON global"
+	case "project":
+		return "ON proj"
+	case "both":
+		return "ON both"
+	case "off":
+		return "OFF"
+	case "orphan":
+		return "orphan"
+	case "broken":
+		return "BROKEN"
 	case "pool":
-		return "pool   "
+		return "pool"
 	case "archived":
 		return "archive"
 	}
-	return padRight(s, 7)
+	return padRight(scope, 7)
 }
 
 func comma(n int) string {

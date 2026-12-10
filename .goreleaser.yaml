@@ -38,6 +38,7 @@ archives:
       - README.md
       - engine/skill_manager.py
       - engine/session.py
+      - engine/agents.py
 
 checksum:
   name_template: checksums.txt
@@ -76,8 +77,10 @@ brews:
       bin.install "skilldeck"
       libexec.install "engine/skill_manager.py"
       libexec.install "engine/session.py"
+      libexec.install "engine/agents.py"
     test: |
       assert_match version.to_s, shell_output("#{bin}/skilldeck --version")
       # The engine imports session.py from its own directory, so both must ship.
       assert_predicate libexec/"skill_manager.py", :exist?
       assert_predicate libexec/"session.py", :exist?
+      assert_predicate libexec/"agents.py", :exist?
