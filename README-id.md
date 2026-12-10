@@ -234,6 +234,23 @@ ATTACHED HERE 6 · 2 also global · 15 links
 
 `ATTACHED HERE` menghitung skill unik, `links` menghitung symlink. Installer yang Anda pakai juga memakai symlink, jadi `.devin/skills/foo` dan `.grok/skills/foo` menunjuk balik ke `.agents/skills/foo`, bukan menggandakan file.
 
+### Apa yang dibaca satu agent
+
+Daftar skill itu agregat dari semua root. Untuk melihat sudut pandang satu agent, pilih agent di panel Agents lalu tekan `s`, atau jalankan `skilldeck --print skills --agent claude`.
+
+Dicek dari dokumentasi masing-masing project, bukan hanya dari tabel spec:
+
+| Agent | Yang dibaca | Catatan |
+|---|---|---|
+| Claude Code | `.claude/skills`, `~/.claude/skills` | tidak membaca `.agents/skills` sendiri |
+| Grok Build | `.grok/skills` dan `.agents/skills` di setiap tingkat, plus `.claude/skills` dan `.cursor/skills` untuk kompatibilitas | yang prioritas lebih tinggi menang: working directory, repo, lalu user; nama sama di-dedup |
+| Devin for Terminal | `.agents/skills`, `.devin/skills`, `.windsurf/skills`, `.kiro/skills` | juga mengimpor `.claude/skills`, `.github/skills`, dan `.codex/skills` |
+| Codex, Gemini CLI, Cline, Cursor, dan delapan lain | `.agents/skills` | root bersama |
+
+Itu sebabnya `.agents/skills` jadi tempat paling portable untuk skill canonical: sebagian besar agent membacanya langsung. Claude Code pengecualiannya, jadi link ke `.claude/skills` tetap dibuat.
+
+skilldeck memodelkan root utama tiap agent. Path kompatibilitas seperti Grok yang membaca `.claude/skills` belum dimodelkan, jadi tampilan per agent bisa kurang lengkap untuk agent itu.
+
 ## Tradeoff yang perlu kamu tahu
 
 Setiap pilihan desain punya biaya. Ini yang akan kamu rasakan:

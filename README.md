@@ -615,6 +615,23 @@ ATTACHED HERE 6 · 2 also global · 15 links
 
 `ATTACHED HERE` counts unique skills, `links` counts the symlinks. The shipped installers use symlinks here too, so `.devin/skills/foo` and `.grok/skills/foo` point back at `.agents/skills/foo` rather than duplicating the files.
 
+### What a single agent actually reads
+
+The list is an aggregate across every root. To see one agent's view, select it on the Agents panel and press `s`, or run `skilldeck --print skills --agent claude`.
+
+Checked against each project's own documentation, not only the spec table:
+
+| Agent | Reads | Notes |
+|---|---|---|
+| Claude Code | `.claude/skills`, `~/.claude/skills` | does not read `.agents/skills` on its own |
+| Grok Build | `.grok/skills` and `.agents/skills` at every tier, plus `.claude/skills` and `.cursor/skills` as compatibility | first match wins: working directory, repo, then user; deduplicated by name |
+| Devin for Terminal | `.agents/skills`, `.devin/skills`, `.windsurf/skills`, `.kiro/skills` | also imports `.claude/skills`, `.github/skills`, and `.codex/skills` |
+| Codex, Gemini CLI, Cline, Cursor, and eight more | `.agents/skills` | the shared root |
+
+That is why `.agents/skills` is the portable place for a canonical skill: most agents read it natively. Claude Code is the notable exception, which is why a link into `.claude/skills` exists too.
+
+skilldeck models each agent's primary roots. Compatibility paths such as Grok reading `.claude/skills` are not modelled, so the per-agent view can under-report for those agents.
+
 ### Which agents are installed
 
 Press 7 for Agents. Only agents detected on this machine appear, so the page never lists a provider you do not run.

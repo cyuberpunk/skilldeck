@@ -152,6 +152,9 @@ func (m model) tabBar(w int) string {
 	if m.scope != "" {
 		line += "  " + softPill("scope: "+m.scope, cTeal, cMintBg)
 	}
+	if m.agent != "" {
+		line += "  " + softPill("agent: "+m.agent, cViolet, cViolBg)
+	}
 	if m.filter != "" && !m.typing {
 		line += "  " + softPill("/ "+m.filter, cAmber, cAmberBg)
 	}
@@ -728,8 +731,8 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		return "session preview", "what each agent sends at chat start", "", m.sessionBody(contentW, innerH),
 			"j/k agent   u refresh   tab view   1-7 jump   q quit"
 	case vAgents:
-		return "installed agents", "o opens config dir", "", m.agentsBody(contentW, innerH),
-			"j/k move   o config dir   O skill dir   c copy   tab view   1-8 jump   q quit"
+		return "installed agents", "enter shows the skills it reads", "", m.agentsBody(contentW, innerH),
+			"j/k move   enter its skills   o config dir   O skill dir   c copy   q quit"
 	case vVersions:
 		v := m.versions
 		return "skill versions", fmt.Sprintf("%d current · %d outdated", v.Counts["current"], v.Counts["outdated"]),
@@ -757,6 +760,9 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 			}
 		}
 		head = fmt.Sprintf("scope %s · %d shown of %d attached", m.scope, len(rows), len(attached))
+	}
+	if m.agent != "" {
+		head = fmt.Sprintf("agent %s · %d shown", m.agent, len(rows))
 	}
 	return "skills", head, br, body,
 		"enter fold   t group   o panel   ]/[ width   space toggle   a attach   d detach   f scope   q quit"

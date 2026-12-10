@@ -974,3 +974,56 @@ func TestConnectRootsNameTheirAgents(t *testing.T) {
 		t.Fatalf("root should name Claude Code, body:\n%s", body)
 	}
 }
+
+func TestAgentFilterUsesThatAgentsRoots(t *testing.T) {
+	m := sample()
+	m.agents = AgentList{Agents: []AgentRow{
+		{Key: "claude", Name: "Claude Code", GlobalPath: ".claude/skills", ProjectPath: ".claude/skills"},
+		{Key: "codex", Name: "Codex", GlobalPath: ".codex/skills", ProjectPath: ".agents/skills"},
+	}}
+	m.skills = []Skill{
+		{Name: "claude-only", Scope: "global", Global: []string{".claude/skills"}},
+		{Name: "codex-only", Scope: "global", Global: []string{".codex/skills"}},
+		{Name: "shared", Scope: "project", Project: []string{".agents/skills"}},
+		{Name: "unrelated", Scope: "global", Global: []string{".dsh/skills"}},
+	}
+	m.agent = "claude"
+	if got := m.visible(); len(got) != 1 || got[0].Name != "claude-only" {
+		t.Fatalf("claude should see only its own root, got %+v", got)
+	}
+	m.agent = "codex"
+	if got := m.visible(); len(got) != 2 {
+		t.Fatalf("codex reads .codex/skills and .agents/skills, got %+v", got)
+	}
+	m.agent = ""
+	if got := m.visible(); len(got) != 4 {
+		t.Fatalf("clearing the filter should show everything, got %d", len(got))
+	}
+}
+
+func TestAgentFilterUnknownAgentShowsNothing(t *testing.T) {
+	m := sample()
+	m.agent = "nope"
+	if got := m.visible(); len(got) != 0 {
+		t.Fatalf("unknown agent should match nothing, got %d", len(got))
+	}
+}
+
+func TestAgentPanelSShowsThatAgentsSkills(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 40
+	m.v = vAgents
+	m.agents = AgentList{Agents: []AgentRow{{Key: "claude", Name: "Claude Code", GlobalPath: ".claude/skills"}}}
+	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	got := mm.(model)
+	if got.v != vSkills {
+		t.Fatalf("enter should switch to the skills list")
+	}
+	if got.agent != "claude" {
+		t.Fatalf("filter not applied: %q", got.agent)
+	}
+	mm, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if mm.(model).agent != "" {
+		t.Fatalf("esc should clear the agent filter")
+	}
+}

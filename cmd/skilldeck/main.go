@@ -35,17 +35,17 @@ type Skill struct {
 
 // AgentRow is one installed agent and what it loads right now.
 type AgentRow struct {
-	Key        string   `json:"key"`
-	Name       string   `json:"name"`
-	Binary     string   `json:"binary"`
-	Manager    string   `json:"manager"`
-	Version    string   `json:"version"`
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	Binary      string   `json:"binary"`
+	Manager     string   `json:"manager"`
+	Version     string   `json:"version"`
 	Home        string   `json:"home"`
 	SkillRoots  []string `json:"skillRoots"`
 	GlobalPath  string   `json:"globalPath"`
 	ProjectPath string   `json:"projectPath"`
-	Skills     int      `json:"skills"`
-	MCP        int      `json:"mcp"`
+	Skills      int      `json:"skills"`
+	MCP         int      `json:"mcp"`
 }
 
 type AgentList struct {
@@ -168,6 +168,7 @@ type model struct {
 	versions  SkillVersions
 	agents    AgentList
 	scope     string // "", "global", "project", "both", "off" */
+	agent     string // agent key or name; shows only the roots that agent reads
 	group     groupMode
 	overview  overviewMode
 	railW     int // 0 means default; ] and [ adjust it
@@ -414,7 +415,12 @@ func (m *model) loadUsage() {
 // visible applies the scope filter and then the text filter.
 func (m *model) visible() []Skill {
 	out := make([]Skill, 0, len(m.skills))
+	globalRoot, projectRoot, known := m.agentRoots()
+	filtering := m.agent != ""
 	for _, s := range m.skills {
+		if filtering && (!known || !rootMatch(s, globalRoot, projectRoot)) {
+			continue
+		}
 		if m.scope == "" {
 			if !scopeDefault(s.Scope) {
 				continue
@@ -558,6 +564,38 @@ func (m *model) toggleGroup() {
 	m.collapsed[g] = !m.collapsed[g]
 }
 
+// agentRoots resolves the selected agent filter into the two roots it reads.
+func (m model) agentRoots() (global, project string, ok bool) {
+	if m.agent == "" {
+		return "", "", false
+	}
+	for _, a := range m.agents.Agents {
+		if a.Key == m.agent || a.Name == m.agent {
+			return a.GlobalPath, a.ProjectPath, true
+		}
+	}
+	return "", "", false
+}
+
+// rootMatch is true when the skill is linked into a root this agent reads.
+func rootMatch(s Skill, global, project string) bool {
+	if global != "" {
+		for _, r := range s.Global {
+			if r == global {
+				return true
+			}
+		}
+	}
+	if project != "" {
+		for _, r := range s.Project {
+			if r == project {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // scopeRank orders rows by how much they matter: loading first, stale links last.
 func scopeRank(scope string) int {
 	switch scope {
@@ -687,6 +725,7 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.focus = fMain
 		m.filter = ""
+		m.agent = ""
 		m.search.SetValue("")
 		m.switchView(vSkills)
 		return m, nil
@@ -795,6 +834,16 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		}
 		a := m.agents.Agents[m.cursor]
 		switch key {
+		case "enter":
+			// Show the skills this agent actually reads.
+			m.agent = a.Key
+			m.scope = ""
+			m.filter = ""
+			m.cursor = 0
+			m.offset = 0
+			m.switchView(vSkills)
+			m.msg = fmt.Sprintf("showing roots of %s: %s + %s", a.Name, a.GlobalPath, a.ProjectPath)
+			return m, nil
 		case "down", "j":
 			if m.cursor < m.listLen()-1 {
 				m.cursor++
@@ -803,7 +852,7 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			if m.cursor > 0 {
 				m.cursor--
 			}
-		case "o", "enter":
+		case "o":
 			if a.Home == "" {
 				m.msg = a.Name + " has no config directory"
 				return m, nil
@@ -1057,6 +1106,7 @@ func main() {
 	groupFlag := groupScope
 	overviewFlag := overviewBudget
 	railFlag := 0
+	agentFlag := ""
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -1085,6 +1135,11 @@ func main() {
 		case "--scope":
 			if i+1 < len(args) {
 				scopeFlag = args[i+1]
+				i++
+			}
+		case "--agent":
+			if i+1 < len(args) {
+				agentFlag = args[i+1]
 				i++
 			}
 		case "--flat":
@@ -1160,6 +1215,7 @@ func main() {
 	m.group = groupFlag
 	m.overview = overviewFlag
 	m.railW = railFlag
+	m.agent = agentFlag
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {
