@@ -98,16 +98,35 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
 
 ## Supported agents
 
-| Agent | Global target | Project target |
-|---|---|---|
-| **DSH** | `~/.dsh/skills` | `.agents/skills` (default) |
-| **Claude Code** | `~/.claude/skills` | `.claude/skills` (default) |
-| **OpenCode** | `~/.config/opencode/skills` | `.opencode/skills` (if present) |
-| **OMP** | `~/.omp/agent/skills` | `.omp/skills` (if present) |
-| **Pi** | `~/.pi/agent/skills` | `.pi/skills` (if present) |
-| **Codex** | `~/.codex/skills` | `.codex/skills` (if present) |
+Two capabilities, deliberately separated: **link management** (`attach`, `global`, profiles) writes symlinks into the roots an agent reads, and **detection** only reports what is installed.
 
-Project targets only create `.agents/skills` and `.claude/skills` by default; the remaining four are linked automatically if your repository already has those directories.
+| Agent | Binary | User skill root | Managed |
+|---|---|---|---|
+| DSH | `dsh` | `~/.dsh/skills`, `~/.agents/skills` | yes |
+| Claude Code | `claude` | `~/.claude/skills` | yes |
+| Codex | `codex` | `~/.codex/skills` | yes |
+| OpenCode | `opencode` | `~/.config/opencode/skills` | yes |
+| OMP | `omp` | `~/.omp/agent/skills` | yes |
+| Pi | `pi` | `~/.pi/agent/skills` | yes |
+| Grok | `grok` | `~/.grok/skills` | yes |
+| Devin | `devin` | none observed | detect only |
+| Cursor | `cursor` | none observed | detect only |
+| Gemini CLI | `gemini` | none observed | detect only |
+
+Project roots: `.agents/skills` and `.claude/skills` are always linked. `.opencode/skills`, `.omp/skills`, `.codex/skills`, `.pi/skills`, and `.grok/skills` are linked when the repository already has them.
+
+`detect only` means the agent appears on the Agents page because its config directory exists, but no skills directory was found, so skilldeck has nothing to link into. If a future release of that agent gains a skills root, add it to `AGENTS` in `engine/agents.py` (detection) and to `GLOBAL_TARGETS` / `PROJECT_TARGETS` in `engine/skill_manager.py` (management).
+
+Adding an agent is two entries, no other code changes:
+
+    # engine/agents.py
+    {"key": "newagent", "name": "New Agent", "binary": "newagent", "home": ".newagent",
+     "skills": [".newagent/skills"], "projects": [".newagent/skills"],
+     "mcp": ".newagent/mcp.json", "mcp_kind": "mcpServers"}
+
+    # engine/skill_manager.py
+    GLOBAL_TARGETS  += [".newagent/skills"]
+    PROJECT_TARGETS += [".newagent/skills"]
 
 ---
 

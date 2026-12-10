@@ -33,7 +33,10 @@ jobs:
           python-version: "3.12"
 
       - name: Python engine tests
-        run: python3 engine/test_skill_manager.py
+        run: |
+          python3 engine/test_skill_manager.py
+          python3 engine/test_agents.py
+          python3 engine/test_repair.py
 
       - name: Go vet
         run: go vet ./...
