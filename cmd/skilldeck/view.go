@@ -8,82 +8,60 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// dashboard composes a 3-pane workspace (sidebar + primary list + stacked
-// inspector & overview) when wide, degrading gracefully on narrower terminals.
+// dashboard composes the screen: header, tab strip, then a list beside the
+// overview with the inspector spanning the full width underneath. Narrow
+// terminals drop the overview but keep the inspector band.
 func (m model) dashboard() string {
 	w, h := m.size()
 	if w < 44 {
 		w = 44
 	}
-	if h < 14 {
-		h = 14
+	if h < 16 {
+		h = 16
 	}
 
 	header := fillCanvas(m.header(w), w)
-	boxH := max(h-3, 8) // header + spacer + footer
+	tabs := fillCanvas(m.tabBar(w), w)
+
+	// Chrome is header, tabs, and footer. The inspector keeps a fixed band so
+	// the list and the overview share the rest evenly.
+	// Three lines of chrome: header, tabs, footer. Everything else splits into the
+	// list band and the inspector band, and the sum must stay under h.
+	chrome := 3
+	inspH := min(max(h/5, 6), 8)
+	boxH := max(h-chrome-inspH, 6)
 
 	var middle string
 	var hints string
 
 	switch {
-	case w >= 116:
-		// 3-pane layout: left nav rail | center list | right stacked inspector + overview
-		navW := 22
-		rightW := min(34, max(28, w/4))
-		mainW := max(w-navW-rightW-2, 34)
+	case w >= 84:
+		// List beside overview on top, inspector spanning the full width below.
+		rightW := min(30, max(24, w/4))
+		mainW := max(w-rightW-1, 30)
 
 		mainCW := max(mainW-4, 16)
-		mainIH := max(boxH-2, 4)
-		title, right, bottomRight, body, hts := m.screen(mainCW, mainIH)
+		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 
-		navBox := panel("workspace", "", "", m.navSidebar(navW-4, mainIH), navW, boxH, m.focus == fNav)
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, m.focus == fMain)
-
-		inspH := max(boxH/2, 8)
-		overH := max(boxH-inspH, 6)
-		rightCW := max(rightW-4, 16)
-		inspBox := panel("inspector", "", "", m.inspector(rightCW, max(inspH-2, 3)), rightW, inspH, false)
-		overBox := panel("overview", "", "", m.overview(rightCW, max(overH-2, 3)), rightW, overH, false)
-		rightCol := lipgloss.JoinVertical(lipgloss.Left, inspBox, overBox)
-
-		middle = lipgloss.JoinHorizontal(lipgloss.Top, navBox, " ", mainBox, " ", rightCol)
-
-	case w >= 88:
-		// 2-pane layout: left list + right stacked inspector/overview, plus compact tab strip
-		tabs := fillCanvas(m.tabBar(w), w)
-		boxH = max(h-4, 8)
-		rightW := min(32, max(26, w/3))
-		mainW := max(w-rightW-1, 34)
-
-		mainCW := max(mainW-4, 16)
-		mainIH := max(boxH-2, 4)
-		title, right, bottomRight, body, hts := m.screen(mainCW, mainIH)
-		hints = hts
-
-		mainBox := panel(title, right, bottomRight, body, mainW, boxH, true)
-		inspH := max(boxH/2, 7)
-		overH := max(boxH-inspH, 6)
-		rightCW := max(rightW-4, 16)
-		inspBox := panel("inspector", "", "", m.inspector(rightCW, max(inspH-2, 3)), rightW, inspH, false)
-		overBox := panel("overview", "", "", m.overview(rightCW, max(overH-2, 3)), rightW, overH, false)
-		rightCol := lipgloss.JoinVertical(lipgloss.Left, inspBox, overBox)
-
-		middle = tabs + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", rightCol)
+		overBox := panel("overview", "", "", m.overview(max(rightW-4, 16), max(boxH-2, 4)), rightW, boxH, false)
+		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
+		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, m.focus == fNav)
+		middle = top + "\n" + inspBox
 
 	default:
-		// Narrow single-pane layout with compact tab strip
-		tabs := fillCanvas(m.tabBar(w), w)
-		boxH = max(h-4, 8)
+		// Narrow: one column, the overview folds away, inspector stays at the bottom.
 		mainCW := max(w-4, 16)
-		mainIH := max(boxH-2, 4)
-		title, right, bottomRight, body, hts := m.screen(mainCW, mainIH)
+		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
-		middle = tabs + "\n" + panel(title, right, bottomRight, body, w, boxH, true)
+		mainBox := panel(title, right, bottomRight, body, w, boxH, true)
+		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, false)
+		middle = mainBox + "\n" + inspBox
 	}
 
 	footer := fillCanvas(m.footerBar(w, hints), w)
-	return header + "\n" + fillCanvas("", w) + "\n" + middle + "\n" + footer
+	return header + "\n" + tabs + "\n" + middle + "\n" + footer
 }
 
 func (m model) header(w int) string {
@@ -637,7 +615,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			cur = lipgloss.NewStyle().Foreground(cAccent).Background(rowBg).Bold(true).Render("❯ ")
 		}
 
-		pillStr := rowPill(scopeLabel(s.Scope), fg, bg, rowBg, true)
+		pillStr := rowPillFixed(scopeLabel(s.Scope), fg, bg, rowBg, true, badgeW)
 
 		var nameCell string
 		if s.Whitelisted && nameW >= 18 {
@@ -982,7 +960,6 @@ func wrapText(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-
 // sessionBody shows what each agent sends when a chat starts: catalog lines plus
 // MCP schema, with the per-skill breakdown for the selected agent.
 func (m model) sessionBody(contentW, innerH int) string {
@@ -1071,7 +1048,7 @@ func (m model) sessionBody(contentW, innerH int) string {
 			for _, s := range a.MCP.Servers {
 				parts = append(parts, s.Name+" "+humanTokens(s.Tokens))
 			}
-			b.WriteString(stSub.Render("  " + strings.Join(parts, " · ")) + "\n")
+			b.WriteString(stSub.Render("  "+strings.Join(parts, " · ")) + "\n")
 		}
 		shown := max(innerH-10, 3)
 		for i, s := range a.Skills {
@@ -1190,7 +1167,6 @@ func (m model) versionsBody(contentW, innerH int) string {
 	return b.String()
 }
 
-
 // agentsBody lists coding agents detected on this machine, with what each one
 // loads right now. Only installed agents appear.
 func (m model) agentsBody(contentW, innerH int) string {
@@ -1207,10 +1183,10 @@ func (m model) agentsBody(contentW, innerH int) string {
 	// Column widths match the row layout exactly: cursor, name, manager pill,
 	// skill count, load meter, version.
 	const (
-		curW = 2
+		curW  = 2
 		nameW = 16
-		mgrW = 8 // pill label 6 plus two caps
-		numW = 6
+		mgrW  = 8 // pill label 6 plus two caps
+		numW  = 6
 	)
 	barW := 10
 	if innerMax < 62 {
