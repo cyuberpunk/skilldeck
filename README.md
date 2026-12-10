@@ -810,4 +810,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture rules, coding style, and
 
 ## License
 
-[MIT](LICENSE) © 2026 cyuber
+[MIT](LICENSE) © 2026 cyuberpunk
