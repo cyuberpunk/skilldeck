@@ -369,11 +369,21 @@ func (m *model) loadUsage() {
 func (m *model) visible() []Skill {
 	out := make([]Skill, 0, len(m.skills))
 	for _, s := range m.skills {
-		if m.scope != "" && !scopeMatches(s.Scope, m.scope) {
+		if m.scope == "" {
+			if !scopeDefault(s.Scope) {
+				continue
+			}
+		} else if !scopeMatches(s.Scope, m.scope) {
 			continue
 		}
 		out = append(out, s)
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if a, b := scopeRank(out[i].Scope), scopeRank(out[j].Scope); a != b {
+			return a < b
+		}
+		return out[i].Name < out[j].Name
+	})
 	if m.filter == "" {
 		return out
 	}
@@ -385,6 +395,25 @@ func (m *model) visible() []Skill {
 		}
 	}
 	return kept
+}
+
+// scopeRank orders rows by how much they matter: loading first, stale links last.
+func scopeRank(scope string) int {
+	switch scope {
+	case "both":
+		return 0
+	case "global":
+		return 1
+	case "project":
+		return 2
+	case "off":
+		return 3
+	case "pool", "archived":
+		return 4
+	case "orphan":
+		return 5
+	}
+	return 6
 }
 
 // scopeMatches keeps a skill visible for a scope filter. "loaded" groups every
@@ -449,7 +478,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // scopeFilters is the cycle order for the f key. "loaded" is the question
 // people actually ask: which skills are in my prompts right now.
-var scopeFilters = []string{"", "loaded", "global", "project", "both", "off"}
+var scopeFilters = []string{"", "loaded", "global", "project", "both", "off", "broken"}
+
+// scopeDefault hides broken links from the unfiltered view: a stale symlink is
+// noise until you ask for it.
+func scopeDefault(scope string) bool {
+	return scope != "broken" && scope != "orphan"
+}
 
 func (m *model) cycleScope() {
 	for i, s := range scopeFilters {

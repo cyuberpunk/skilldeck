@@ -22,9 +22,10 @@ POOL = ".dsh/skills-ondemand"
 ARCHIVE = ".dsh/skill-archive"
 MCP_STORE = ".dsh/storages/mcp_manager.json"
 GLOBAL_TARGETS = [".dsh/skills", ".claude/skills", ".config/opencode/skills",
-                  ".omp/agent/skills", ".pi/agent/skills", ".codex/skills"]
+                  ".omp/agent/skills", ".pi/agent/skills", ".codex/skills",
+                  ".grok/skills"]
 PROJECT_TARGETS = [".agents/skills", ".claude/skills", ".opencode/skills",
-                   ".omp/skills", ".codex/skills", ".pi/skills"]
+                   ".omp/skills", ".codex/skills", ".pi/skills", ".grok/skills"]
 
 
 import re
@@ -195,7 +196,24 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
         r["scope"] = scope
         r["loaded"] = scope in ("global", "project", "both")
         r["whitelisted"] = name in whitelist
-        r["managed"] = r["library"] or bool(r["global"]) or bool(r["project"])
+        owned_link = False
+        # realpath both sides: on macOS /var resolves to /private/var, so a raw
+        # string prefix comparison would miss a link that is still ours.
+        agents_root = os.path.realpath(home / ".agents")
+        for t in r["dangling"]:
+            # A link can live under $HOME or under the repo; check both.
+            for base in ((home / t), (repo / t) if repo else None):
+                if base is None:
+                    continue
+                p = base / name
+                if not p.is_symlink():
+                    continue
+                if os.path.realpath(p).startswith(agents_root + os.sep):
+                    owned_link = True
+                    break
+            if owned_link:
+                break
+        r["managed"] = r["library"] or bool(r["global"]) or bool(r["project"]) or owned_link
         out.append(r)
     return out
 
