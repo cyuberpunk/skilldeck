@@ -793,10 +793,10 @@ func TestRowShowsAgentTags(t *testing.T) {
 	m.skills = []Skill{{Name: "tagged", Scope: "project", Project: []string{".claude/skills"},
 		Links: map[string]string{".claude/skills": "link"}}}
 	out := m.View()
-	if !strings.Contains(out, "ROOTS") {
+	if !strings.Contains(out, "AGENTS") {
 		t.Fatalf("tags column missing")
 	}
-	if !strings.Contains(out, "claude") {
+	if !strings.Contains(out, "1 agent") {
 		t.Fatalf("root tag missing: %q", out)
 	}
 }
@@ -1054,5 +1054,75 @@ func TestAgentPanelSShowsThatAgentsSkills(t *testing.T) {
 	mm, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if mm.(model).agent != "" {
 		t.Fatalf("esc should clear the agent filter")
+	}
+}
+
+func TestFolderCountCountsDistinctAgentFolders(t *testing.T) {
+	m := sample()
+	s := Skill{
+		Name:    "a",
+		Project: []string{".agents/skills", ".claude/skills", ".grok/skills"},
+		Global:  []string{".agents/skills", ".config/opencode/skills"},
+	}
+	if got := m.folderCount(s); got != 4 {
+		t.Fatalf("folders = %d, want 4", got)
+	}
+	if folderLabel(1) != "1 agent" || folderLabel(4) != "4 agents" {
+		t.Fatalf("labels wrong")
+	}
+}
+
+func TestProjectHeaderIsAPath(t *testing.T) {
+	m := sample()
+	m.width, m.height = 150, 40
+	m.repo = "/Users/x/project/franplus"
+	m.group = groupScope
+	m.skills = []Skill{
+		{Name: "docs", Scope: "project", Project: []string{".agents/skills", ".claude/skills"},
+			Links: map[string]string{".agents/skills": "dir", ".claude/skills": "link"}},
+	}
+	out := m.View()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "/project/") && strings.Contains(line, "○ project") {
+			t.Fatalf("generic heading in the project header: %q", line)
+		}
+	}
+	if !strings.Contains(out, "/project/franplus/") {
+		t.Fatalf("project path missing:\n%s", out)
+	}
+	if !strings.Contains(out, "agents") || !strings.Contains(out, "claude") {
+		t.Fatalf("agent folders missing from the header:\n%s", out)
+	}
+}
+
+func TestProjectRowsDropScopeLogo(t *testing.T) {
+	m := sample()
+	m.width, m.height = 150, 40
+	m.repo = "/Users/x/project/franplus"
+	m.group = groupScope
+	m.skills = []Skill{
+		{Name: "docs", Scope: "project", Project: []string{".claude/skills"},
+			Links: map[string]string{".claude/skills": "link"}},
+	}
+	out := m.View()
+	if strings.Contains(out, "○ ├─") || strings.Contains(out, "○ ╰─") {
+		t.Fatalf("project rows should not repeat the scope logo")
+	}
+}
+
+func TestInspectorListsFoldersWithKind(t *testing.T) {
+	m := sample()
+	m.group = groupFlat
+	m.skills = []Skill{
+		{Name: "docs", Scope: "project", Project: []string{".claude/skills", ".grok/skills"},
+			Links: map[string]string{".claude/skills": "link", ".grok/skills": "dir"}},
+	}
+	m.cursor = 0
+	body := m.inspector(60, 12)
+	if !strings.Contains(body, "2 agents") {
+		t.Fatalf("count missing:\n%s", body)
+	}
+	if !strings.Contains(body, "link project") || !strings.Contains(body, "dir project") {
+		t.Fatalf("per-folder kind missing:\n%s", body)
 	}
 }
