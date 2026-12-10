@@ -588,12 +588,31 @@ func (m model) overviewConnect(w, innerH int) string {
 	}
 	sort.Strings(roots)
 
-	size := 0
+	// Count skills once: a skill linked into four roots is still one skill, and the
+	// panel on the left counts it once too.
+	unique := map[string]bool{}
+	both := 0
+	links := 0
 	for _, names := range byRoot {
-		size += len(names)
+		links += len(names)
+		for _, n := range names {
+			unique[n] = true
+		}
+	}
+	for n := range unique {
+		for _, s := range m.skills {
+			if s.Name == n && (s.Scope == "both" || s.Scope == "global") {
+				both++
+				break
+			}
+		}
 	}
 	b.WriteString("\n" + rule + "\n")
-	b.WriteString(stMuted.Render("PROJECT SKILLS ") + stValue.Render(fmt.Sprint(size)) + "\n")
+	b.WriteString(stMuted.Render("ATTACHED HERE ") + stValue.Render(fmt.Sprint(len(unique))))
+	if both > 0 {
+		b.WriteString(stMuted.Render(fmt.Sprintf(" · %d also global", both)))
+	}
+	b.WriteString(stMuted.Render(fmt.Sprintf(" · %d links", links)) + "\n")
 	if len(roots) == 0 {
 		b.WriteString(stMuted.Render("nothing attached to this repo") + "\n")
 		b.WriteString(stMuted.Render("press a on a skill to attach") + "\n")
@@ -724,7 +743,15 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 	}
 	head := fmt.Sprintf("%d on · %d off · %d shown", on, off, len(rows))
 	if m.scope != "" {
-		head = "scope " + m.scope + " · " + head
+		// A filter hides the other scopes, so show how many exist in total. Without
+		// this, "4 shown" reads as "only 4 attached to this repository".
+		attached := map[string]bool{}
+		for _, s := range m.skills {
+			if len(s.Project) > 0 {
+				attached[s.Name] = true
+			}
+		}
+		head = fmt.Sprintf("scope %s · %d shown of %d attached", m.scope, len(rows), len(attached))
 	}
 	return "skills", head, br, body,
 		"enter fold   t group   o panel   ]/[ width   space toggle   a attach   d detach   f scope   q quit"
