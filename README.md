@@ -2,7 +2,7 @@
 
 # skilldeck
 
-**A fast 3-pane terminal manager for AI coding-agent skills, profiles, MCP servers, and session telemetry.**
+**A terminal workspace for AI coding-agent skills, profiles, MCP servers, and session telemetry.**
 
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24+-7AA2F7?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-6EE7B7?style=flat-square&logo=python&logoColor=11141D)](https://www.python.org)
@@ -15,7 +15,7 @@
 
 <br/>
 
-<img src="docs/shots/skills.png" alt="skilldeck 3-pane workspace" width="900"/>
+<img src="docs/shots/skills.png" alt="skilldeck workspace" width="900"/>
 
 </div>
 
@@ -23,7 +23,7 @@
 
 ## Why skilldeck exists
 
-Every coding agent loads its global skill catalog and connected MCP tool schemas into the system prompt on **every single turn**. When you collect 30+ skills and 5+ MCP servers across DSH, Claude Code, OpenCode, OMP, Pi, and Codex, your prompt balloons before you even type a message.
+Every coding agent loads its global skill catalog and connected MCP tool schemas into the system prompt on **every single turn**. When you collect 30+ skills and 5+ MCP servers across DSH, Claude Code, Codex, OpenCode, OMP, Pi, and Grok, your prompt balloons before you even type a message.
 
 Worse, storing your canonical skill library directly inside `~/.agents/skills` means agents that scan `~/.agents/skills` as a global root load **everything**, making "global off" a no-op.
 
@@ -32,49 +32,115 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
 1. **Keep the library out of load paths:** Canonical skills live in `~/.agents/library/skills`. Nothing loads that folder automatically.
 2. **Manage active sets via symlinks and profiles:** Switch between `coding`, `design`, `writing`, `ops`, or custom profiles from any directory, pin must-have skills/MCPs to an **always-on whitelist**, and inspect real invocation counts from your session transcripts.
 
----
+## The seamless loop
 
+One fact drives the whole design: **an agent reads its skill catalog and its MCP server list when it starts.** Nothing you change from skilldeck lands in a session that is already running.
+
+So skilldeck is used at two boundaries, not in the middle of work:
+
+```
+┌─ before ──────────────────────────────────────────────────────────┐
+│ skilldeck --profile coding --repo ~/app   pick the set once       │
+│ or open the TUI:  a attach   space toggle   ! pin                 │
+└───────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼  start the agent session; the catalog now reflects it
+┌─ during ──────────────────────────────────────────────────────────┐
+│ edits here do not affect the running session, by design           │
+└───────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼  finish, review, close
+┌─ after ───────────────────────────────────────────────────────────┐
+│ skilldeck           press 4 usage, press 6 stale versions         │
+│ detach what was only for this task                                │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+### What takes effect when
+
+| Change | Applies at | Cost of applying |
+|---|---|---|
+| Skill attached, detached, global on/off | next session start | free, the catalog is re-read |
+| Profile applied | next session start | free |
+| Whitelist edited | next session start | free |
+| MCP server toggled | next DSH process start | **expensive**: the prompt prefix is rebuilt, so the provider cache is lost |
+
+That asymmetry is the reason the loop exists. Skill changes are cheap enough to make per task. MCP changes are not, so collect them and pay one restart.
+
+### Practical rules
+
+1. **Toggle skills per task.** Attach what the task needs, detach after. A detached skill costs zero tokens in sessions that do not need it.
+2. **Profiles instead of toggling ten skills.** One command replaces the whole global set.
+3. **Whitelist what must never be off.** Whitelisted skills survive every profile switch and refuse the off path.
+4. **Batch MCP edits.** Decide the server set once, restart once. Do not toggle a server mid-day for one query.
+5. **Check cost before a long session.** Panel 5 shows what each agent will send, so a 20k-token catalog never surprises you on turn three.
+
+### What it cannot do
+
+skilldeck writes links and config. It does not hot-reload a running agent, because no agent exposes a reload hook. If a change has to land mid-session, that is a limitation shared by every tool in this space.
+
+---
 ## Screenshots
 
 <table>
   <tr>
     <td align="center">
+      <b>Skills grouped by scope</b><br/>
+      <img src="docs/shots/skills.png" alt="Skills by scope" width="440"/>
+    </td>
+    <td align="center">
+      <b>Skills grouped by collection</b><br/>
+      <img src="docs/shots/collection.png" alt="Skills by collection" width="440"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <b>Overview: prompt budget</b><br/>
+      <img src="docs/shots/skills.png" alt="Overview budget" width="440"/>
+    </td>
+    <td align="center">
+      <b>Overview: what is connected</b><br/>
+      <img src="docs/shots/overview-connect.png" alt="Overview connect" width="440"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
       <b>Profiles</b><br/>
-      <img src="docs/shots/profiles.png" alt="Profiles view" width="440"/>
+      <img src="docs/shots/profiles.png" alt="Profiles" width="440"/>
     </td>
     <td align="center">
-      <b>MCP Servers & Token Cost</b><br/>
-      <img src="docs/shots/mcp.png" alt="MCP servers view" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Transcript Usage Telemetry (30d)</b><br/>
-      <img src="docs/shots/usage.png" alt="Usage view" width="440"/>
-    </td>
-    <td align="center">
-      <b>Keyboard Shortcuts</b><br/>
-      <img src="docs/shots/help.png" alt="Help view" width="440"/>
+      <b>MCP servers and schema cost</b><br/>
+      <img src="docs/shots/mcp.png" alt="MCP servers" width="440"/>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <b>Session Cost Preview</b><br/>
+      <b>Session cost preview</b><br/>
       <img src="docs/shots/session.png" alt="Session preview" width="440"/>
     </td>
     <td align="center">
-      <b>Upstream Version Check</b><br/>
+      <b>Upstream version check</b><br/>
       <img src="docs/shots/versions.png" alt="Versions" width="440"/>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <b>Installed Agents</b><br/>
+      <b>Installed agents</b><br/>
       <img src="docs/shots/agents.png" alt="Agents" width="440"/>
     </td>
     <td align="center">
-      <b>Skills That Do Not Load</b><br/>
+      <b>Skills that never load</b><br/>
       <img src="docs/shots/idle.png" alt="Off scope" width="440"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <b>Transcript usage (30d)</b><br/>
+      <img src="docs/shots/usage.png" alt="Usage" width="440"/>
+    </td>
+    <td align="center">
+      <b>Every key</b><br/>
+      <img src="docs/shots/help.png" alt="Help" width="440"/>
     </td>
   </tr>
 </table>
@@ -83,16 +149,20 @@ Worse, storing your canonical skill library directly inside `~/.agents/skills` m
 
 ## Features
 
-- **3-pane adaptive workspace:** Left `workspace` navigation rail, center tabular list with rounded capsule pills, right stacked `inspector` + `overview` telemetry (degrades cleanly to 2-pane and 1-pane on narrow terminals).
-- **Multi-agent symlink sync:** Manages global and per-project skill links for **DSH**, **Claude Code**, **OpenCode**, **OMP**, **Pi**, and **Codex** from one place.
-- **Profiles that cleanly swap globals:** Applying a profile replaces the active global set so yesterday's skills do not leak into today's task.
-- **Always-on whitelist (`!`):** Pin critical skills and MCP servers so they survive every profile switch and refuse accidental disable.
-- **MCP cost visibility:** Reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt token costs from recent DSH transcripts (`mcp measure`).
-- **Real usage tracking:** Scans DSH (`.jsonl.zstd`), Claude Code (`.jsonl`), and OMP (`.jsonl`) transcripts with incremental per-file caching (~0.2s warm).
-- **Session cost preview:** Shows what every agent sends at chat start (catalog lines plus MCP schemas) separately from skill bodies that load only on invocation.
-- **Upstream version check:** Compares each library skill with the repository it came from and flags outdated, current, or unpinned, cached for 6 hours.
-- **Scriptable & agent-friendly:** Non-interactive `--print`, `--json`, `--color`, and `--profile` flags work without a TTY.
-- **Safe by default:** Never deletes or overwrites real directories, rejects path traversal names, and writes state files atomically with `0600` permissions.
+- **Adaptive workspace:** `workspace` rail on the left, the skills list and `overview` on top of the remaining area, and an `inspector` band under both. The tab strip hides itself when the rail is visible; the rail hides when the terminal is narrow.
+- **Grouped tree by default:** the list groups by scope (`both`, `global`, `project`, `pool`, `off`), or by the collection a skill came from (`addyosmani/agent-skills`, `pstack (Lauren)`). `t` cycles the grouping, `Enter` folds a group.
+- **Icons instead of pills:** a filled shape means the skill loads right now, a hollow or tiny one means it does not, each with its own colour.
+- **Parent rows carry weight:** a group header reads `12 skills (1.4k)`, so a group's prompt cost is visible without opening it.
+- **Switchable overview (`o`):** prompt budget and activity sparkline, or what is actually connected here: enabled MCP servers with tool counts, and the skills attached to this repository grouped by root.
+- **Multi-agent symlink sync:** manages global and per-project links for DSH, Claude Code, Codex, OpenCode, OMP, Pi, and Grok from one place.
+- **Profiles that swap the whole global set:** applying a profile replaces the active globals, so yesterday's skills do not leak into today's task.
+- **Always-on whitelist (`!`):** pinned skills and MCP servers survive every profile switch, and refuse accidental disable.
+- **MCP cost visibility:** reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt tokens from recent DSH transcripts (`mcp measure`).
+- **Session cost preview:** what every agent sends at chat start (catalog lines plus MCP schemas), kept separate from skill bodies that load only on invocation.
+- **Upstream version check:** compares each library skill with the repository it came from, cached six hours.
+- **Installed agents only:** detects from `PATH` plus config directories, reports the manager that owns each binary, and never lists an agent you do not run.
+- **Scriptable:** `--print`, `--json`, `--color`, `--profile`, `--scope`, `--group`, `--overview`, and `--rail-width` all work without a TTY.
+- **Safe by default:** never deletes or overwrites a real directory, rejects path traversal names, writes state atomically with `0600`.
 
 ---
 
@@ -485,7 +555,6 @@ Links to skills that are no longer in the library are left untouched and reporte
 ---
 
 ## Profiles and whitelist
-## Profiles and whitelist
 
 
 Profiles live in `~/.agents/skill-profiles/<name>.json`:
@@ -566,6 +635,60 @@ SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skilldeck --repo /tmp/fake-r
 
 ---
 
+## Where disabled skills go
+
+"Disabled" is not one state. Nothing is deleted, and each state has a different reason to exist:
+
+```
+~/.agents/library/skills/        the library: everything you own, nothing loads it
+        │
+        ├─ symlink into ~/.dsh/skills, ~/.claude/skills, ...      → loads globally
+        ├─ symlink into <repo>/.agents/skills, <repo>/.claude/skills → loads in that repo
+        │
+        ├─ ~/.dsh/skills-ondemand/    pool: staged for a later profile, not linked
+        └─ ~/.dsh/skill-archive/      archived: out of the way, still on disk
+```
+
+| State | Where the files are | Loads? | How to get there |
+|---|---|---|---|
+| `off` | `~/.agents/library/skills/<name>` | no | default state; `space` to turn off |
+| `pool` | `~/.dsh/skills-ondemand/<name>` | no | engine `archive`/`pool` staging |
+| `archived` | `~/.dsh/skill-archive/<name>` | no | `archive <name>` |
+| `project` | library, linked into `<repo>/.agents/skills` etc. | only in that repo | `a` or `attach` |
+| `global` | library, linked into the user roots | every session | `space` or `global <name> on` |
+| `both` | both of the above | everywhere | attach a global skill |
+
+Turning a skill off **removes only symlinks**. The library copy is untouched, so the next `space` is instant and cannot lose edits.
+
+Detaching from a repo removes only the repo link. Archiving moves the library folder, which is the only operation that changes where the files are; `restore` puts them back.
+
+Nothing is removed from `~/.agents/library/skills` by skilldeck itself. That is deliberate: a skill manager that loses your work once is not a tool you use twice.
+
+---
+## Notes and tradeoffs
+
+Every design choice here has a cost. These are the ones that will actually bite:
+
+| Decision | What you pay for it |
+|---|---|
+| The library lives outside every load path | one indirection: nothing is active until skilldeck or the engine links it. A fresh skill is invisible until you enable it. |
+| Activation means a symlink, not a flag | an agent that reads a skill from its own private config cannot be overridden. skilldeck reports what it can see, not what every agent might do internally. |
+| Changes land at the next session boundary | no hot reload. Long sessions do not see edits made after they started. |
+| MCP toggles need a DSH restart | the prompt prefix is rebuilt, so provider cache is lost. Batch the toggles. |
+| A profile replaces the whole global set | skills not listed stop loading. The whitelist is the escape hatch, and the reason to keep it small. |
+| Catalog cost is measured per file | if an agent truncates or rewrites descriptions, the real prompt cost differs from the number here. |
+| Usage counts only explicit `skill` tool calls | a skill loaded from the catalog but never invoked leaves no trace, so a zero is "never called", not "never loaded". |
+| Version checks call the GitHub API | needs authenticated `gh`, and is cached six hours. Offline you get `unknown`, not a guess. |
+| Only the DSH MCP store is editable | other agents keep MCP servers in their own formats; skilldeck lists their skill roots but does not rewrite their MCP config. |
+
+### Known limits
+
+- Windows is not exercised. Paths assume a Unix home layout.
+- `usage` reads DSH, Claude Code, and OMP transcripts. Other agents' logs are not parsed.
+- A moved library needs `repair` to relink old paths; links to skills you no longer own are reported, not deleted.
+- Two skills with the same folder name cannot coexist. The library is keyed by name, like the agent roots it writes into.
+
+---
 ## Architecture & data layout
 
 ```
@@ -580,7 +703,7 @@ repo/
 ├── cmd/skilldeck/
 │   ├── main.go                       # Bubble Tea state, keybindings, subprocess bridge
 │   ├── ui.go                         # Palette, rounded capsule pills, panel chrome, meters
-│   ├── view.go                       # 3-pane layout, sidebar, inspector, overview, tables
+│   ├── view.go                       # layout, rail, tree list, inspector, overview
 │   ╰── main_test.go                  # Model, keybinding, JSON, and responsive layout tests
 ├── engine/
 │   ├── skill_manager.py              # Single writer for symlinks, profiles, MCP, usage
