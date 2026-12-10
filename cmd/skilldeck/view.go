@@ -375,13 +375,27 @@ func (m model) inspector(w, innerH int) string {
 		if a.Version != "" {
 			b.WriteString(stMuted.Render("VERSION\n") + stSub.Render(wrapText(a.Version, w)) + "\n")
 		}
+		if a.Home != "" {
+			b.WriteString("\n" + stMuted.Render("CONFIG DIR  ") + softPill("o", cText, cKeyBg) + "\n")
+			b.WriteString(stSub.Render(wrapText(a.Home, w)) + "\n")
+		} else {
+			b.WriteString("\n" + stMuted.Render("CONFIG DIR  none found") + "\n")
+		}
+		if len(a.SkillRoots) > 0 {
+			b.WriteString("\n" + stMuted.Render("SKILL DIRS  ") + softPill("O", cText, cKeyBg) + "\n")
+			for _, r := range a.SkillRoots[:min(len(a.SkillRoots), 3)] {
+				b.WriteString(stSub.Render(wrapText(r, w)) + "\n")
+			}
+		} else {
+			b.WriteString("\n" + stMuted.Render("SKILL DIRS  none found") + "\n")
+		}
 		if a.Binary != "" {
 			b.WriteString("\n" + stMuted.Render("BINARY\n") + stSub.Render(wrapText(a.Binary, w)) + "\n")
 		} else {
 			b.WriteString("\n" + stMuted.Render(wrapText("Detected from its config directory; the command is not on PATH.", w)) + "\n")
 		}
 		b.WriteString("\n" + stRule.Render(strings.Repeat("─", w)) + "\n")
-		b.WriteString(stMuted.Render(wrapText("Counts come from the skill roots this agent reads. Only installed agents are listed.", w)))
+		b.WriteString(stMuted.Render(wrapText("o opens the config dir in your file manager, O the first skill dir, c copies the path.", w)))
 
 	case vSession:
 		names := make([]string, 0, len(m.preview.Agents))
@@ -529,8 +543,8 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		return "session preview", "what each agent sends at chat start", "", m.sessionBody(contentW, innerH),
 			"j/k agent   u refresh   tab view   1-7 jump   q quit"
 	case vAgents:
-		return "installed agents", "detected from PATH and config dirs", "", m.agentsBody(contentW, innerH),
-			"j/k move   tab view   1-8 jump   q quit"
+		return "installed agents", "o opens config dir", "", m.agentsBody(contentW, innerH),
+			"j/k move   o config dir   O skill dir   c copy   tab view   1-8 jump   q quit"
 	case vVersions:
 		v := m.versions
 		return "skill versions", fmt.Sprintf("%d current · %d outdated", v.Counts["current"], v.Counts["outdated"]),
@@ -919,6 +933,11 @@ func (m model) helpBody(contentW int) string {
 			{"ON both", "global and this repository"},
 			{"OFF", "in the library, linked nowhere, never loads"},
 			{"BROKEN", "a link points at a missing directory"},
+		}},
+		{"AGENTS", [][2]string{
+			{"o", "open the selected agent's config directory"},
+			{"O", "open its first skill directory"},
+			{"c", "copy that path to the clipboard"},
 		}},
 		{"ACTIONS", [][2]string{
 			{"space", "toggle global on/off or MCP server (confirms)"},

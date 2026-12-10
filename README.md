@@ -192,6 +192,9 @@ skilldeck --profile design --repo ~/project/landing-page
 | `Tab` / `Shift+Tab` | Cycle views smoothly |
 | `1`-`8` | Jump to Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
 | `f` | Cycle the scope filter: all, loaded, global, project, both, off |
+| `o` | Agents panel: open the selected agent config dir in your file manager |
+| `O` | Agents panel: open its first skill directory |
+| `c` | Agents panel: copy its config path to the clipboard |
 | `h` / `l` or `←` / `→` | Switch focus between left `workspace` rail and main panel |
 | `/` | Filter skills by name (`Esc` resets) |
 | `Space` | Toggle global skill on/off or toggle MCP server (confirms `y/n`) |
