@@ -621,6 +621,26 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
 
 # ---------------------------------------------------------------- tui
 
+# ---------------------------------------------------------------- session
+
+def _session_module():
+    """Import session.py from this directory without a package."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import session as sess
+    return sess
+
+
+def preview_cmd(home: Path, repo: Path) -> dict:
+    return _session_module().preview(home, repo)
+
+
+def versions_cmd(home: Path, refresh: bool) -> dict:
+    st = load_state(home)
+    res = _session_module().versions(home, st, refresh=refresh)
+    save_state(home, st)
+    return res
+
+
 def tui(home: Path, repo: Path, profile: str | None) -> None:
     binary = Path(os.environ.get("SKILLDECK_BIN") or os.environ.get("SKILL_MGR_BIN") or (Path.home() / ".local/bin/skilldeck"))
     if not binary.is_file() or not os.access(binary, os.X_OK):
@@ -652,6 +672,14 @@ def main(argv=None) -> int:
     for c in ("archive", "restore"):
         sub.add_parser(c).add_argument("name")
     sub.add_parser("audit")
+
+    pv = sub.add_parser("preview")
+    pv.add_argument("--repo", default=".")
+    pv.add_argument("--json", action="store_true", dest="json")
+
+    vs = sub.add_parser("versions")
+    vs.add_argument("--refresh", action="store_true")
+    vs.add_argument("--json", action="store_true", dest="json")
     sub.add_parser("state").add_argument("--json", action="store_true", dest="json")
 
     w = sub.add_parser("whitelist")
@@ -707,6 +735,28 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "preview":
+        res = preview_cmd(home, Path(a.repo).resolve())
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"{'agent':10} {'skills':>6} {'catalog':>8} {'mcp':>7} {'total':>7} {'bodies':>7}")
+            for agent, d in res["agents"].items():
+                mcp = (d.get("mcp") or {}).get("tokens", 0)
+                print(f"{agent:10} {len(d['skills']):6} {d['catalogTokens']-mcp:8} {mcp:7} "
+                      f"{d['catalogTokens']:7} {d['bodyTokensIfAllLoaded']:7}")
+            print("\n" + res["note"])
+    elif a.cmd == "versions":
+        res = versions_cmd(home, a.refresh)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            counts = ", ".join(f"{k}={v}" for k, v in sorted(res["counts"].items()))
+            print(f"checked {len(res['items'])} · {counts}")
+            for name, it in sorted(res["items"].items()):
+                if it["status"] == "current":
+                    continue
+                print(f"  {it['status']:10} {name:28} {it.get('source') or '-':32} {it.get('note','')}")
     elif a.cmd == "state":
         st = load_state(home)
         print(json.dumps(st, indent=2) if a.json else

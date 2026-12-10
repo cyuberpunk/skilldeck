@@ -219,10 +219,73 @@ func TestResolveEnginePrefersEnv(t *testing.T) {
 
 func TestViewRendersWithoutTerminal(t *testing.T) {
 	m := sample()
-	for _, v := range []view{vSkills, vProfiles, vMCP, vUsage, vHelp} {
+	for _, v := range []view{vSkills, vProfiles, vMCP, vUsage, vSession, vVersions, vHelp} {
 		m.v = v
 		if out := m.View(); out == "" {
 			t.Fatalf("view %d rendered empty", v)
 		}
+	}
+}
+
+func TestTabCyclesEveryView(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 36
+	seen := map[view]bool{m.v: true}
+	for i := 0; i < viewCount; i++ {
+		mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		m = mm.(model)
+		seen[m.v] = true
+	}
+	if len(seen) != viewCount {
+		t.Fatalf("tab visited %d of %d views", len(seen), viewCount)
+	}
+	if m.v != vSkills {
+		t.Fatalf("tab should wrap back to skills, got %v", m.v)
+	}
+}
+
+func TestPreviewJSONShape(t *testing.T) {
+	var p SessionPreview
+	in := `{"agents":{"dsh":{"skills":[{"name":"a","root":"user:.dsh/skills","catalog":104,"body":1685}],"catalogTokens":18096,"bodyTokensIfAllLoaded":26448,"mcp":{"servers":[{"name":"x","tokens":12179,"tools":74}],"enabled":1,"tokens":12179,"measured":true}}}}`
+	if err := json.Unmarshal([]byte(in), &p); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	a := p.Agents["dsh"]
+	if len(a.Skills) != 1 || a.CatalogTokens != 18096 {
+		t.Fatalf("unexpected preview: %+v", a)
+	}
+	if a.MCP == nil || a.MCP.Tokens != 12179 {
+		t.Fatalf("mcp not parsed: %+v", a.MCP)
+	}
+}
+
+func TestVersionsJSONShape(t *testing.T) {
+	var v SkillVersions
+	in := `{"checkedAt":1,"counts":{"current":2,"outdated":1},"items":{"a":{"status":"current","source":"x/y","pinned":"abc","head":"abc"},"b":{"status":"outdated","source":"x/z","pinned":"aaa","head":"bbb","note":"moved"}}}`
+	if err := json.Unmarshal([]byte(in), &v); err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(v.Items) != 2 || v.Counts["outdated"] != 1 {
+		t.Fatalf("unexpected versions: %+v", v)
+	}
+	if v.Items["b"].Source == nil || *v.Items["b"].Source != "x/z" {
+		t.Fatalf("source not parsed: %+v", v.Items["b"])
+	}
+}
+
+func TestVersionBodyListsOutdatedFirst(t *testing.T) {
+	m := sample()
+	m.width, m.height = 126, 36
+	m.v = vVersions
+	m.versions = SkillVersions{
+		Counts: map[string]int{"current": 1, "outdated": 1},
+		Items: map[string]SkillSource{
+			"aaa-current":  {Status: "current"},
+			"zzz-outdated": {Status: "outdated"},
+		},
+	}
+	out := m.View()
+	if i, j := strings.Index(out, "zzz-outdated"), strings.Index(out, "aaa-current"); i < 0 || j < 0 || i > j {
+		t.Fatalf("outdated should sort first: outdated@%d current@%d", i, j)
 	}
 }
