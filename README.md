@@ -575,6 +575,36 @@ Press `t` to cycle the grouping: **scope**, **collection** (the repo a skill cam
 from, such as `addyosmani/agent-skills` or `pstack (Lauren)`), or **flat**. `Enter`
 folds the group under the cursor.
 
+### Grouping by collection
+
+Press `t` twice for the collection view. It keeps the scope sections and adds the
+source repository as a third level, so the tree answers where a skill came from
+inside the question of whether it loads here:
+
+```
+❯ /project/franplus/agents,claude,devin,grok/skills
+  ├─ local (hand-written)
+  │  ├─ documentation-and-adrs          4 agents    120
+  │  ├─ planning-and-task-breakdown     4 agents     68
+  │  ╰─ spec-driven-development         4 agents    152
+  ├─ pbakaus/impeccable
+  │  ╰─ impeccable                    ◉ 4 agents    152
+  ╰─ vercel-labs/skills
+     ╰─ find-skills                   ◉ 2 agents     81
+     global                                52 skills (15.3k)
+  ├─ Agents365-ai/mermaid-skill
+  │  ╰─ mermaid-skill                   1 agent     127
+  ╰─ Docsbook-io/docs-skills
+     ├─ docs-automate                   1 agent     198
+     ╰─ docs-manage                     1 agent     235
+```
+
+Level one is the scope, the same projection the project header already uses. Level
+two is the collection, with the vertical guide kept while more collections follow.
+Level three is the skill. A scope header still totals its skills and their catalog
+cost; a collection header stays bare so the row is not crowded.
+
+
 ### What the overview panel shows
 
 Press `o` to switch the right panel.
