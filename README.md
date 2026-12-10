@@ -364,10 +364,10 @@ at a glance that twelve skills belong to `addyosmani/agent-skills` and five to
 ▾ addyosmani/agent-skills                                        12
   ON global ├─ code-review-and-quality             ━────  189
   ON global ├─ debugging-and-error-recovery        ━────  201
-  ON global └─ security-and-hardening              ━─────  244
+  ON global ╰─ security-and-hardening              ━─────  244
 ▾ rewrite-rs/skills                                               5
   ON global ├─ async-rust                          ━────  104
-  ON global └─ rust-testing                        ━────   97
+  ON global ╰─ rust-testing                        ━────   97
 ```
 
 `Enter` folds the selected collection, `t` switches to a flat list. The group name
@@ -517,7 +517,7 @@ SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skilldeck --repo /tmp/fake-r
 ~/.agents/
 ├── library/skills/<name>/SKILL.md    # Canonical library (NOT scanned by agents)
 ├── skill-profiles/<name>.json        # Hand-editable profile definitions
-└── skill-state.json                  # Active profile, per-repo map, whitelist, caches (0600)
+╰── skill-state.json                  # Active profile, per-repo map, whitelist, caches (0600)
 
 ~/.dsh/storages/mcp_manager.json      # DSH MCP server enable flags (0600)
 
@@ -526,13 +526,13 @@ repo/
 │   ├── main.go                       # Bubble Tea state, keybindings, subprocess bridge
 │   ├── ui.go                         # Palette, rounded capsule pills, panel chrome, meters
 │   ├── view.go                       # 3-pane layout, sidebar, inspector, overview, tables
-│   └── main_test.go                  # Model, keybinding, JSON, and responsive layout tests
+│   ╰── main_test.go                  # Model, keybinding, JSON, and responsive layout tests
 ├── engine/
 │   ├── skill_manager.py              # Single writer for symlinks, profiles, MCP, usage
-│   └── test_skill_manager.py         # Isolated temp-home unit + security regression tests
+│   ╰── test_skill_manager.py         # Isolated temp-home unit + security regression tests
 ├── docs/shots/                       # Rendered screenshots
 ├── Makefile                          # build / test / install / clean
-└── omp-plugin/                       # Legacy OMP status-line extension
+╰── omp-plugin/                       # Legacy OMP status-line extension
 ```
 
 ---

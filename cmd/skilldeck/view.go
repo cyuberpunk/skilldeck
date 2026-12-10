@@ -706,14 +706,17 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		fg, bg := scopeColors(s.Scope)
 		pillStr := rowPillFixed(scopeLabel(s.Scope), fg, bg, rowBg, true, badgeW)
 
-		// Tree connectors: a branch for every child, a corner for the last one.
+		// Tree connectors: a rounded corner for the last child, a branch above it.
+		// The guide is dim so the eye follows the skill names, not the lines.
 		indent := ""
+		guide := ""
 		if m.tree {
 			if r.last {
-				indent = "└─ "
+				guide = "╰─ "
 			} else {
-				indent = "├─ "
+				guide = "├─ "
 			}
+			indent = guide
 		}
 		nameAvail := max(nameW-lipgloss.Width(indent), 8)
 		var nameCell string
@@ -724,7 +727,11 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			if selected {
 				ns = ns.Bold(true)
 			}
-			nameCell = ns.Render(indent+padRight(s.Name, textW)) + sp + pin
+			line := ""
+			if guide != "" {
+				line = lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(guide)
+			}
+			nameCell = line + ns.Render(padRight(s.Name, textW)) + sp + pin
 		} else {
 			ns := lipgloss.NewStyle().Background(rowBg)
 			switch {
@@ -735,7 +742,11 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			default:
 				ns = ns.Foreground(cSubtext)
 			}
-			nameCell = ns.Render(indent + padRight(s.Name, nameAvail))
+			line := ""
+			if guide != "" {
+				line = lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(guide)
+			}
+			nameCell = line + ns.Render(padRight(s.Name, nameAvail))
 		}
 
 		toks := catalogCostOf(s)
