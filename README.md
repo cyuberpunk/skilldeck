@@ -192,7 +192,7 @@ skilldeck --profile design --repo ~/project/landing-page
 | `Tab` / `Shift+Tab` | Cycle views smoothly |
 | `1`-`8` | Jump to Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
 | `f` | Cycle the scope filter: all, loaded, global, project, both, off |
-| `Enter` | Fold or unfold the selected owner group |
+| `Enter` | Fold or unfold the selected source collection |
 | `t` | Switch between grouped tree and flat list |
 | `o` | Agents panel: open the selected agent config dir in your file manager |
 | `O` | Agents panel: open its first skill directory |
@@ -355,10 +355,26 @@ Press 6 for Versions. Every library skill is compared with the repository it was
 Checks use the GitHub API against the recorded source and are cached for 6 hours, so opening the panel is instant after the first run. Press \`r\` to force a recheck.
 ---
 
-The list is a tree grouped by owner by default: one foldable row per agent that
-reads the skill, then the skills under it. Press `Enter` to fold a group and `t` to
-switch to a flat list. A skill linked into two agents appears under both, because
-both pay for it.
+
+The list is a tree grouped by the collection each skill came from, so you can see
+at a glance that twelve skills belong to `addyosmani/agent-skills` and five to
+`rewrite-rs/skills`.
+
+```
+▾ addyosmani/agent-skills                                        12
+  ON global ├─ code-review-and-quality             ━────  189
+  ON global ├─ debugging-and-error-recovery        ━────  201
+  ON global └─ security-and-hardening              ━─────  244
+▾ rewrite-rs/skills                                               5
+  ON global ├─ async-rust                          ━────  104
+  ON global └─ rust-testing                        ━────   97
+```
+
+`Enter` folds the selected collection, `t` switches to a flat list. The group name
+comes from the `source` field in `~/.agents/.skill-lock.json`, so it is the repo the
+skill was installed from, not the agent that loads it. Hand-written skills land in
+`local (hand-written)`. Two sources carry a friendlier label on purpose:
+`tersio/pstack` shows as `pstack (Lauren)`.
 
 The tab strip hides itself when the terminal is wide enough for the `workspace`
 rail, since the rail already lists every view. Narrow terminals drop the rail and

@@ -273,7 +273,7 @@ func (m model) inspector(w, innerH int) string {
 		s, onSkill := m.cursorSkill()
 		if !onSkill {
 			if len(m.skillRows()) > 0 {
-				return stMuted.Render("A group is selected. Press enter to fold it open or closed.")
+				return stMuted.Render("A collection is selected. Press enter to fold it open or closed.")
 			}
 			return stMuted.Render("Select a skill to inspect")
 		}
@@ -284,6 +284,9 @@ func (m model) inspector(w, innerH int) string {
 		}
 		if s.Scope == "project" || s.Scope == "both" {
 			badges += " " + softPill("repo: "+shortRepo(m.repo), cSubtext, cTabIdle)
+		}
+		if s.Owner != "" {
+			badges += " " + softPill(s.Owner, cViolet, cViolBg)
 		}
 
 		catalog := catalogCostOf(s)
@@ -634,18 +637,23 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 	} else if innerMax < 64 {
 		barW = 7
 	}
-	fixed := curW + badgeW + 1 + tokW + 1
+	// Row width is cur + pill + gap + name + gap + meter + gap + cost. The tree
+	// connector lives inside the name cell, so it must not shrink that budget.
+	fixed := curW + badgeW + 1 + tokW + 1 + 1
 	if barW > 0 {
 		fixed += barW + 1
 	}
 	nameW := max(innerMax-fixed, 12)
 
-	hdr := "    " + padRight("ACTIVE", badgeW-1) + " " + padRight("SKILL", nameW)
+	// The connector lives inside the name cell, so the header lines up with the
+	// pills and never with the tree markers.
+	hdr := "  " + padRight("ACTIVE", badgeW) + " " + padRight("SKILL", nameW)
 	if barW > 0 {
 		hdr += " " + padRight("COST", barW+1+tokW)
 	} else {
 		hdr += " " + fmt.Sprintf("%*s", tokW, "COST")
 	}
+	hdr = truncate(hdr, innerMax)
 
 	var b strings.Builder
 	b.WriteString(stMuted.Render(hdr) + "\n")
@@ -666,15 +674,26 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		}
 
 		if r.isGroup {
-			// Group header: fold marker, owner name, and how many skills it reads.
+			// Collection header: fold marker, source name, and how many skills it
+			// ships. The count is right aligned with the cost column.
 			marker := "▾ "
 			if r.collapsed {
 				marker = "▸ "
 			}
 			label := lipgloss.NewStyle().Background(rowBg).Foreground(cText).Bold(true)
 			count := lipgloss.NewStyle().Background(rowBg).Foreground(cMuted)
-			inner := cur + label.Render(marker+truncate(r.group, max(nameW+1, 8))) +
-				sp + count.Render(fmt.Sprintf("%d", r.count))
+			cnt := fmt.Sprintf("%d", r.count)
+			// Match the skill row width exactly so counts and costs share a column.
+			skillInnerW := curW + badgeW + 1 + nameW + 1 + tokW + 1
+			if barW > 0 {
+				skillInnerW += barW + 1
+			}
+			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - 3
+			head := marker + truncate(r.group, max(room, 8))
+			gap := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(head) - lipgloss.Width(cnt)
+			inner := cur + label.Render(head) +
+				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
+				count.Render(cnt)
 			if selected {
 				b.WriteString(selectedRow(inner, contentW) + "\n")
 			} else {
@@ -687,12 +706,16 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 		fg, bg := scopeColors(s.Scope)
 		pillStr := rowPillFixed(scopeLabel(s.Scope), fg, bg, rowBg, true, badgeW)
 
-		// Skill rows are indented under their group so the tree reads as a tree.
+		// Tree connectors: a branch for every child, a corner for the last one.
 		indent := ""
 		if m.tree {
-			indent = "  "
+			if r.last {
+				indent = "└─ "
+			} else {
+				indent = "├─ "
+			}
 		}
-		nameAvail := max(nameW-len(indent), 8)
+		nameAvail := max(nameW-lipgloss.Width(indent), 8)
 		var nameCell string
 		if s.Whitelisted && nameAvail >= 18 {
 			pin := rowPill("★ always", cAmber, cAmberBg, rowBg, true)
@@ -977,7 +1000,7 @@ func (m model) helpBody(contentW int) string {
 			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
 			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
 			{"t", "switch between grouped tree and flat list"},
-			{"enter", "fold or unfold the selected owner group"},
+			{"enter", "fold or unfold the selected source collection"},
 			{"/", "filter skills by name"},
 			{"esc", "clear filter and return to skills"},
 		}},

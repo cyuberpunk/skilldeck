@@ -25,6 +25,8 @@ type Skill struct {
 	Global        []string `json:"global"`
 	Project       []string `json:"project"`
 	Owners        []string `json:"owners"`
+	Owner         string   `json:"owner"`
+	Source        string   `json:"source"`
 	Bytes         int      `json:"bytes"`
 	Whitelisted   bool     `json:"whitelisted"`
 	CatalogTokens int      `json:"catalogTokens,omitempty"`
@@ -436,18 +438,19 @@ func (m *model) visible() []Skill {
 	return kept
 }
 
-// treeRow is either a group header or a skill. The list renders these in order.
+// treeRow is either a collection header or a skill. The list renders these in order.
 type treeRow struct {
 	group     string
 	isGroup   bool
 	count     int
 	collapsed bool
+	last      bool // last child of its group, so it gets the corner connector
 	skill     Skill
 }
 
 // skillRows builds the grouped list. Flat mode yields one row per skill. Tree mode
-// makes each owning agent a group header followed by its skills, and a skill
-// linked into several agents appears under each of them.
+// makes each source collection a header ("addyosmani/agent-skills", "pstack
+// (Lauren)") followed by its skills.
 func (m model) skillRows() []treeRow {
 	rows := m.visible()
 	if !m.tree {
@@ -461,16 +464,14 @@ func (m model) skillRows() []treeRow {
 	groups := map[string][]Skill{}
 	var order []string
 	for _, s := range rows {
-		owners := s.Owners
-		if len(owners) == 0 {
-			owners = []string{"not linked"}
+		g := s.Owner
+		if g == "" {
+			g = "unknown"
 		}
-		for _, o := range owners {
-			if _, seen := groups[o]; !seen {
-				order = append(order, o)
-			}
-			groups[o] = append(groups[o], s)
+		if _, seen := groups[g]; !seen {
+			order = append(order, g)
 		}
+		groups[g] = append(groups[g], s)
 	}
 	sort.Strings(order)
 
@@ -480,8 +481,9 @@ func (m model) skillRows() []treeRow {
 		if m.collapsed[g] {
 			continue
 		}
-		for _, s := range groups[g] {
-			out = append(out, treeRow{skill: s})
+		kids := groups[g]
+		for i, s := range kids {
+			out = append(out, treeRow{skill: s, group: g, last: i == len(kids)-1})
 		}
 	}
 	return out
