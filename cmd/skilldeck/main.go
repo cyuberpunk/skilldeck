@@ -40,8 +40,10 @@ type AgentRow struct {
 	Binary     string   `json:"binary"`
 	Manager    string   `json:"manager"`
 	Version    string   `json:"version"`
-	Home       string   `json:"home"`
-	SkillRoots []string `json:"skillRoots"`
+	Home        string   `json:"home"`
+	SkillRoots  []string `json:"skillRoots"`
+	GlobalPath  string   `json:"globalPath"`
+	ProjectPath string   `json:"projectPath"`
 	Skills     int      `json:"skills"`
 	MCP        int      `json:"mcp"`
 }

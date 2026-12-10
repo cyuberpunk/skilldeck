@@ -213,6 +213,27 @@ Tabel lengkap ada di [bagian supported agents di README Inggris](README.md#suppo
 
 Mau menambah agent? Satu baris di `engine/agent_registry.py` cukup. Deteksi, halaman Agents, dan penulisan link membaca tabel yang sama.
 
+### Kenapa satu skill muncul di beberapa root
+
+Setiap agent membaca root project-nya sendiri. Itu memang tujuannya:
+
+- `.claude/skills` hanya dibaca Claude Code.
+- `.devin/skills` hanya dibaca Devin for Terminal.
+- `.grok/skills` hanya dibaca Grok Build.
+- `.agents/skills` adalah root bersama yang dibaca tiga belas agent, termasuk Amp, Cline, Codex, Cursor, Gemini CLI, dan Copilot.
+
+Jadi satu skill bisa muncul empat kali karena kamu meng-attach ke empat agent, bukan karena skilldeck menghitungnya empat kali. Panel overview menuliskan agent yang dilayani tiap root:
+
+```
+ATTACHED HERE 6 · 2 also global · 15 links
+◉ .agents/skills  (5 agents)
+◉ .claude/skills  (Claude)
+◉ .devin/skills   (Devin)
+◉ .grok/skills    (Grok)
+```
+
+`ATTACHED HERE` menghitung skill unik, `links` menghitung symlink. Installer yang Anda pakai juga memakai symlink, jadi `.devin/skills/foo` dan `.grok/skills/foo` menunjuk balik ke `.agents/skills/foo`, bukan menggandakan file.
+
 ## Tradeoff yang perlu kamu tahu
 
 Setiap pilihan desain punya biaya. Ini yang akan kamu rasakan:
