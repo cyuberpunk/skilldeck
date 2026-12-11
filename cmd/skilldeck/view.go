@@ -793,7 +793,7 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		head = fmt.Sprintf("agent %s · %d shown", m.agent, len(rows))
 	}
 	return "skills", head, br, body,
-		"enter fold   t group   o panel   ]/[ width   space toggle   a attach   d detach   f scope   q quit"
+		"enter fold   t group   o panel   ]/[ width   space toggle   * favorite   a attach   d detach   f scope   q quit"
 }
 
 func (m model) skillBody(contentW, innerH int) (string, string) {
@@ -994,12 +994,17 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 
 		guide := r.indent
 		nameAvail := max(nameW-lipgloss.Width(guide)-sufW, 8)
+		star := ""
+		if s.Favorite {
+			star = "★ "
+			nameAvail = max(nameAvail-2, 8)
+		}
 		if tagsW > 0 {
 			nameAvail = max(nameAvail-1, 8)
 		}
 		var nameCell string
 		if s.Whitelisted && nameAvail >= 18 {
-			pin := rowPill("★ always", cAmber, cAmberBg, rowBg, true)
+			pin := rowPill("always", cAmber, cAmberBg, rowBg, true)
 			textW := max(nameAvail-lipgloss.Width(pin)-1, 6)
 			ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
 			if selected {
@@ -1024,7 +1029,8 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			if guide != "" {
 				line = lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(guide)
 			}
-			nameCell = line + ns.Render(padRight(s.Name, nameAvail)) + suffixCell
+			starCell := lipgloss.NewStyle().Background(rowBg).Foreground(cAmber).Render(star)
+			nameCell = line + starCell + ns.Render(padRight(s.Name, nameAvail)) + suffixCell
 		}
 
 		tagsCell := ""
@@ -1181,7 +1187,7 @@ func (m model) mcpBody(contentW int) string {
 
 		var nameCell string
 		if m.isWhiteMCP(r.Name) && nameW >= 18 {
-			pin := rowPill("★ always", cAmber, cAmberBg, rowBg, true)
+			pin := rowPill("always", cAmber, cAmberBg, rowBg, true)
 			textW := max(nameW-lipgloss.Width(pin)-1, 6)
 			ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
 			if selected {
@@ -1320,6 +1326,7 @@ func (m model) helpBody(contentW int) string {
 		{"ACTIONS", [][2]string{
 			{"space", "toggle global on/off or MCP server (confirms)"},
 			{"!", "pin or unpin always-on whitelist"},
+			{"*", "favorite the skill"},
 			{"a / d", "attach / detach skill in current repo"},
 			{"enter", "apply selected profile (or open view in sidebar)"},
 			{"q", "quit"},

@@ -1189,3 +1189,38 @@ func TestCollectionNestsScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestFavoriteFilterShowsOnlyStars(t *testing.T) {
+	m := sample()
+	m.skills = []Skill{
+		{Name: "starred", Scope: "global", Global: []string{".dsh/skills"}, Favorite: true},
+		{Name: "plain", Scope: "global", Global: []string{".dsh/skills"}},
+	}
+	m.favorite = true
+	if got := m.visible(); len(got) != 1 || got[0].Name != "starred" {
+		t.Fatalf("favorite filter = %+v", got)
+	}
+}
+
+func TestTagFilterMatchesOneTag(t *testing.T) {
+	m := sample()
+	m.skills = []Skill{
+		{Name: "a", Scope: "global", Global: []string{".dsh/skills"}, Tags: []string{"review", "rust"}},
+		{Name: "b", Scope: "global", Global: []string{".dsh/skills"}, Tags: []string{"ui"}},
+	}
+	m.tagFilter = "review"
+	if got := m.visible(); len(got) != 1 || got[0].Name != "a" {
+		t.Fatalf("tag filter = %+v", got)
+	}
+}
+
+func TestFavoriteRowShowsStar(t *testing.T) {
+	m := sample()
+	m.width, m.height = 140, 40
+	m.group = groupScope
+	m.skills = []Skill{{Name: "starred", Scope: "global", Global: []string{".dsh/skills"}, Favorite: true}}
+	out := m.View()
+	if !strings.Contains(out, "\u2605") {
+		t.Fatalf("favorite row should show a star:\n%s", out)
+	}
+}
