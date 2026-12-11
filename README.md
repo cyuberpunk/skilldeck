@@ -934,6 +934,32 @@ moon run :install     # make install
 
 ---
 
+## Desktop app (Tauri)
+
+`apps/desktop` is a Tauri 2 shell with a Vite frontend, built from the Doop
+design: the same tokens, the same three panes, dark and light. It reads and
+writes through the Python engine, so it never touches symlinks itself.
+
+```bash
+# once, from the repo root
+pnpm install --ignore-scripts   # esbuild ships a platform binary, no postinstall needed
+
+# run the app with hot reload
+pnpm -C apps/desktop tauri dev
+
+# typecheck and build the frontend only
+pnpm -C apps/desktop build
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+The shell finds the engine the same way the binary does: `SKILLDECK_ENGINE`
+first, then `packages/engine/skill_manager.py` in the repo, then the copy under
+`~/.agents/library`. Bundling is off for now (`bundle.active: false`), so `tauri
+build` produces an unsigned app without an installer.
+
+Design tokens come from the Doop canvas and live in
+`apps/desktop/src/styles/tokens.css`; change them there, not in frame CSS.
+
 ## How to develop
 
 ```bash

@@ -9,3 +9,8 @@ __pycache__/
 /dist/
 /.moon/cache/
 /.moon/docker/
+/node_modules/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
