@@ -1,5 +1,5 @@
 import type { Skill } from "../engine";
-import { engine, loadSkills, sortedSkills, state } from "../engine";
+import { attachSkill, detachSkill, engine, loadSkills, openPath, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
@@ -12,6 +12,43 @@ export async function load(): Promise<void> {
 // ---------------------------------------------------------------- skills
 
 const ROW_LIMIT = 60;
+
+// scan --json carries bodyBytes and the per root link kind; Skill is the narrow
+// shape the list needs, so the inspector widens it here instead of forking it.
+type SkillRow = Skill & { bodyBytes?: number; links?: Record<string, string> };
+
+function row(skill: Skill): SkillRow {
+  return skill as SkillRow;
+}
+
+function linkedRoots(skill: Skill): string[] {
+  return [...new Set([...skill.project, ...skill.global])];
+}
+
+// Roots that exist for this skill's scope, whether or not the skill is in them.
+function knownRoots(skill: Skill): string[] {
+  const found = new Set<string>();
+  for (const other of state.skills) {
+    if (skill.scope !== "project") for (const root of other.global) found.add(root);
+    if (skill.scope === "project" || skill.scope === "both") for (const root of other.project) found.add(root);
+  }
+  for (const agent of state.agents) {
+    if (skill.scope !== "project" && agent.globalPath) found.add(agent.globalPath);
+    if ((skill.scope === "project" || skill.scope === "both") && agent.projectPath) found.add(agent.projectPath);
+  }
+  const linked = linkedRoots(skill);
+  const rest = [...found].filter((root) => !linked.includes(root)).sort();
+  return [...linked, ...rest];
+}
+
+function folderRow(skill: Skill, root: string): string {
+  const linked = linkedRoots(skill).includes(root);
+  const link = linked && row(skill).links?.[root] === "link";
+  const glyph = link ? "↪" : "▣";
+  const kind = linked ? (link ? "link" : "dir") : "off";
+  const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`;
+  return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
+}
 
 function groupHeader(key: string, items: Skill[]): string {
   if (key === "") return "";
@@ -68,6 +105,11 @@ export function render(): string {
         return `<div class="group">${head}${body}${tail}</div>`;
       }).join("");
 
+  const roots = selected ? knownRoots(selected) : [];
+  const linked = selected ? linkedRoots(selected).length : 0;
+  const target = selected ? (linkedRoots(selected)[0] ?? "") : "";
+  const bodyBytes = selected ? (row(selected).bodyBytes ?? 0) : 0;
+
   const insp = selected ? `
     ${label("inspector")}
     <h2>${esc(selected.name)}</h2>
@@ -78,12 +120,17 @@ export function render(): string {
     ])}
     ${hair()}
     ${kv("catalog, per session", `${human(bytesTokens(selected.bytes))} tok`)}
-    ${kv("folders", String(folders(selected)))}
+    ${kv("body, only when invoked", `${human(bytesTokens(bodyBytes))} tok`)}
     ${selected.tags.length ? kv("tags", selected.tags.map(esc).join(", ")) : ""}
     ${hair()}
-    ${label("linked in")}
-    ${[...selected.project, ...selected.global].map((root) => `<div class="folder"><span class="m">▣</span><span class="p">${esc(root)}</span><span class="k">dir</span></div>`).join("") || '<p class="hint">Not linked anywhere. The library copy is idle.</p>'}
-    <p class="hint">Folders are agent skill roots. Toggling one off leaves the library copy in place.</p>
+    ${label(`folders · ${roots.length}`)}
+    <div class="insp-list">${roots.map((root) => folderRow(selected, root)).join("")}</div>
+    <p class="hint">Toggling a root links or unlinks that one root. The library copy is never deleted.</p>
+    ${label(`active in · ${linked} of ${roots.length}`)}
+    <div class="insp-actions">
+      <button class="pill" id="add-agent-root">Add another agent</button>
+      <button class="pill" id="open-skill-folder" data-path="${esc(target)}">Open folder</button>
+    </div>
     <div class="spacer"></div>
     <button class="pill" id="favorite" style="justify-content:center">${selected.favorite ? "Remove favorite" : "Mark favorite"}</button>`
     : `<p class="hint">Select a skill to inspect it.</p>`;
@@ -107,4 +154,23 @@ export async function toggleFavorite(name: string): Promise<void> {
     state.error = String(err);
   }
   await loadSkills();
+}
+
+export async function toggleLink(name: string, root: string, on: boolean): Promise<void> {
+  try {
+    const res = on ? await detachSkill(name, root) : await attachSkill(name, root);
+    state.notice = res.actions[0] ?? "";
+  } catch (err) {
+    state.error = String(err);
+  }
+  await loadSkills();
+}
+
+export async function openFolder(path: string): Promise<void> {
+  try {
+    await openPath(path);
+    state.notice = `opened ${path}`;
+  } catch (err) {
+    state.error = String(err);
+  }
 }

@@ -2,7 +2,7 @@ import type { Profile } from "../engine";
 import { applyProfile, duplicateProfile, loadProfiles, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { bytesTokens, esc, folders, human } from "../ui/format";
-import { hair, label } from "../ui/inspector";
+import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
 
 export async function load(): Promise<void> {
@@ -62,6 +62,10 @@ function detail(profile: Profile): string {
       <h2>${esc(profile.name)}</h2>
       ${chipRow([chip(applied ? "applied" : "idle", applied ? "accent" : "plain"), chip(`${skillCount(profile)} skills`), chip(`${profile.mcp.length} mcp`)])}
       ${profile.description ? `<p class="hint">${esc(profile.description)}</p>` : ""}
+      ${hair()}
+      ${kv("file", `${profile.name}.json`)}
+      ${kv("saved", profile.updatedAt ? new Date(profile.updatedAt * 1000).toLocaleString() : "unknown")}
+      ${kv("distinct skills", String(profile.skills ?? included.length))}
       ${hair()}
       ${label(`included · ${included.length}`)}
       ${included.length === 0 ? '<p class="hint">No skills included.</p>' : `<div class="insp-list">${included.slice(0, LIST_LIMIT).map(([name]) => `<div class="folder"><span class="m">·</span><span class="p">${esc(name)}</span><span class="k">skill</span></div>`).join("")}${included.length > LIST_LIMIT ? `<div class="folder"><span class="m">·</span><span class="p">${included.length - LIST_LIMIT} more</span><span class="k">skill</span></div>` : ""}</div>`}

@@ -151,7 +151,7 @@ ACCEPT: matches mcAakdanqx and 80U8S0CwL7: four tiles, applied and saved groups,
 VERIFY: apply a profile to a temp home repo, confirm state perRepo changed and Skills reload reflects it; duplicate writes a new profile file; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T02. FILES: src/views/profiles.ts, src/engine.ts, src/app.ts. SCOPE: M.
 
-### [ ] P2-T09 Profile detail slice
+### [x] P2-T09 Profile detail slice
 ACCEPT: matches pIPXm_8Hjm and URZicSCqbE: toolbar with name and counts, four tiles, included skills grouped by scope with cost, inspector with file name, dates, included list, MCP servers, Edit and Apply actions; route variant of the profiles view, not the rail item.
 VERIFY: open detail for an applied and for an idle profile; counts match engine JSON; pnpm check; screenshots; make check-constraints.
 DEPS: P2-T08. FILES: src/views/profile-detail.ts, src/app.ts. SCOPE: S.

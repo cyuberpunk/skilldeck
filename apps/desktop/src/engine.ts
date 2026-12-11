@@ -119,6 +119,8 @@ export type Profile = {
   global: string[];
   project: string[];
   mcp: string[];
+  skills: number;
+  updatedAt: number;
 };
 
 export type Group = "scope" | "collection" | "flat";
@@ -257,6 +259,20 @@ export async function saveProfile(input: ProfileInput): Promise<ProfileSave> {
   for (const skill of input.project ?? []) args.push("--project", skill);
   for (const server of input.mcp ?? []) args.push("--mcp", server);
   return JSON.parse(await engine(args)) as ProfileSave;
+}
+
+export type LinkResult = { name: string; root: string | null; actions: string[] };
+
+export async function attachSkill(name: string, root?: string): Promise<LinkResult> {
+  const args = ["attach", name, ".", "--json"];
+  if (root) args.push("--root", root);
+  return JSON.parse(await engine(args)) as LinkResult;
+}
+
+export async function detachSkill(name: string, root?: string): Promise<LinkResult> {
+  const args = ["detach", name, ".", "--json"];
+  if (root) args.push("--root", root);
+  return JSON.parse(await engine(args)) as LinkResult;
 }
 
 export async function loadProfiles(): Promise<void> {
