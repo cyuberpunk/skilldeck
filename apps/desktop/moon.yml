@@ -1,0 +1,11 @@
+$schema: https://moonrepo.dev/schemas/project.json
+
+language: node
+
+tasks:
+  build:
+    command: 'pnpm build'
+  check:
+    command: 'pnpm check'
+  tauri:
+    command: 'pnpm tauri build'
