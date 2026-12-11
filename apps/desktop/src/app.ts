@@ -149,6 +149,14 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("open-agent-dir")?.addEventListener("click", () => {
+    const path = (document.getElementById("open-agent-dir") as HTMLElement).dataset.path ?? "";
+    void agents.openDir(path).then(render);
+  });
+  document.getElementById("copy-agent-path")?.addEventListener("click", () => {
+    const path = (document.getElementById("copy-agent-path") as HTMLElement).dataset.path ?? "";
+    void agents.copy(path).then(render);
+  });
   document.getElementById("measure-mcp")?.addEventListener("click", () => {
     render();
     void mcp.measure().then(render);

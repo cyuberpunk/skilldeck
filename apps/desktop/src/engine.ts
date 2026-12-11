@@ -150,6 +150,14 @@ export async function toggleMcpServer(name: string, on: boolean): Promise<McpTog
   return JSON.parse(await engine(["mcp", on ? "on" : "off", name, "--json"])) as McpToggle;
 }
 
+export async function openPath(path: string): Promise<void> {
+  await invoke("open_path", { path });
+}
+
+export async function copyPath(text: string): Promise<void> {
+  await invoke("copy_path", { text });
+}
+
 export async function measureMcp(): Promise<void> {
   await engine(["mcp", "measure"]);
 }

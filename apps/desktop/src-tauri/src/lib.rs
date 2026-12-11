@@ -26,12 +26,14 @@ fn engine_path() -> Result<PathBuf, String> {
 
 /// One call into the engine. The engine is the only writer, so the UI never
 /// touches symlinks or state files itself.
-#[tauri::command]
-fn engine(args: Vec<String>) -> Result<String, String> {
+fn run_engine(args: &[String], home: Option<&str>) -> Result<String, String> {
     let path = engine_path()?;
-    let output = Command::new("python3")
-        .arg(&path)
-        .args(&args)
+    let mut command = Command::new("python3");
+    command.arg(&path).args(args);
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    let output = command
         .output()
         .map_err(|err| format!("could not run engine: {err}"))?;
     if !output.status.success() {
@@ -45,10 +47,54 @@ fn engine(args: Vec<String>) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// One call into the engine on the real home.
+#[tauri::command]
+fn engine(args: Vec<String>) -> Result<String, String> {
+    run_engine(&args, None)
+}
+
+/// Open a path in the desktop default handler. Only existing paths are opened,
+/// so a stale config path reports instead of launching Finder on nothing.
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if !target.exists() {
+        return Err(format!("no such path: {path}"));
+    }
+    Command::new("open")
+        .arg(&target)
+        .status()
+        .map_err(|err| format!("could not open {path}: {err}"))?;
+    Ok(())
+}
+
+/// Put one string on the system clipboard through pbcopy, so no Tauri plugin
+/// and no WebView clipboard permission is involved.
+#[tauri::command]
+fn copy_path(text: String) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("could not start pbcopy: {err}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_else(|| "pbcopy stdin unavailable".to_string())?
+        .write_all(text.as_bytes())
+        .map_err(|err| format!("could not write to pbcopy: {err}"))?;
+    let status = child.wait().map_err(|err| format!("pbcopy failed: {err}"))?;
+    if !status.success() {
+        return Err(format!("pbcopy exited with {status}"));
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine])
+        .invoke_handler(tauri::generate_handler![engine, open_path, copy_path])
         .run(tauri::generate_context!())
         .expect("error while running skilldeck desktop");
 }
@@ -64,12 +110,22 @@ mod tests {
             vec!["versions", "--json"],
             vec!["usage", "--json"],
         ] {
-            let out = super::engine(args.iter().map(|a| a.to_string()).collect());
+            let home = std::env::temp_dir().join("skilldeck-rust-test-home");
+            std::fs::create_dir_all(&home).expect("temp home");
+            let home = home.to_str().expect("utf8 home").to_string();
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            let out = super::run_engine(&args, Some(&home));
             match out {
                 Ok(text) => assert!(!text.trim().is_empty(), "{args:?} returned empty"),
                 Err(err) => panic!("{args:?} failed: {err}"),
             }
         }
+    }
+
+    #[test]
+    fn open_path_rejects_a_missing_path() {
+        let err = super::open_path("/definitely/not/here".to_string()).unwrap_err();
+        assert!(err.contains("no such path"), "{err}");
     }
 }
 

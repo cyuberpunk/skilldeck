@@ -164,7 +164,7 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 /* Agents */
 .agent-head { display: grid; grid-template-columns: 1fr 96px 84px 72px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
 .agent-head span:nth-child(3), .agent-head span:nth-child(4) { text-align: right; }
-.agent { display: grid; grid-template-columns: 1fr 96px 84px 72px; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 500 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
+.agent { display: grid; grid-template-columns: 1fr 96px 84px 72px; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 500 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
 .agent:hover { background: var(--color-raised); }
 .agent[data-selected="true"] { background: var(--color-raised); }
 .agent .kind { font: 400 var(--text-label)/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--color-ink-faint); }

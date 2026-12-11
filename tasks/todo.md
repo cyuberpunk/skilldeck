@@ -109,7 +109,7 @@ ACCEPT: matches Cotn2KZV9C and E3ltS6qyGu: toolbar, four tiles, connected and di
 VERIFY: toggle a server on a temp home; schema tile and enabled count update; the notice appears when the engine reports it; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T06. FILES: src/views/mcp.ts, src/engine.ts. SCOPE: M.
 
-### [ ] P2-T05 Agents slice
+### [x] P2-T05 Agents slice
 ACCEPT: matches Dp7OO7x58S and qaKYKLO50I: four tiles, table with agent, kind, skills, mcp; inspector with binary, config dir, project root, global root, roots list and detection note; Open dir and Copy path actions work on macOS without a Tauri plugin.
 VERIFY: copy path reaches the clipboard; open dir opens Finder on a temp home; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03. FILES: src/views/agents.ts, src/engine.ts, src-tauri/src/lib.rs. SCOPE: M.
