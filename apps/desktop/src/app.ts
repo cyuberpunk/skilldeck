@@ -219,6 +219,24 @@ function wire(): void {
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
   });
+  root.querySelectorAll<HTMLElement>("[data-link-toggle]").forEach((toggle) => {
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const rootPath = toggle.dataset.linkToggle ?? "";
+      const linked = toggle.dataset.on === "true";
+      void skills.toggleLink(state.selected.skills, rootPath, linked).then(render);
+    });
+  });
+  document.getElementById("open-skill-folder")?.addEventListener("click", () => {
+    const path = (document.getElementById("open-skill-folder") as HTMLElement).dataset.path ?? "";
+    void skills.openFolder(path).then(render);
+  });
+  document.getElementById("add-agent-root")?.addEventListener("click", () => {
+    // Roots are configured on the Agents screen, so send the user there.
+    state.view = "agents";
+    render();
+    void loadView("agents");
+  });
   root.querySelectorAll<HTMLElement>("[data-filter]").forEach((chipEl) => {
     chipEl.addEventListener("click", () => {
       const kind = chipEl.dataset.filter as "all" | "favourite" | "untagged" | "tag";

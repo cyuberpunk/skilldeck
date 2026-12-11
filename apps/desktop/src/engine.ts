@@ -13,6 +13,8 @@ export type Skill = {
   favorite: boolean;
   tags: string[];
   bytes: number;
+  bodyBytes: number;
+  links: Record<string, string>;
 };
 
 export type McpServer = {
@@ -259,6 +261,36 @@ export async function saveProfile(input: ProfileInput): Promise<ProfileSave> {
   for (const skill of input.project ?? []) args.push("--project", skill);
   for (const server of input.mcp ?? []) args.push("--mcp", server);
   return JSON.parse(await engine(args)) as ProfileSave;
+}
+
+export type ImportItem = {
+  name: string;
+  dir: string;
+  scope: string;
+  action: string;
+  conflict: boolean;
+  reason: string | null;
+};
+
+export type AddFound = { name: string; path: string; action: string };
+
+export type AddResult = {
+  source: string;
+  kind: string;
+  found: AddFound[];
+  cloned: boolean;
+};
+
+export async function importItems(dryRun: boolean, repo = "."): Promise<ImportItem[]> {
+  const args = ["import", "--repo", repo, "--json"];
+  if (dryRun) args.splice(2, 0, "--dry-run");
+  return JSON.parse(await engine(args)) as ImportItem[];
+}
+
+export async function addSource(source: string, dryRun: boolean): Promise<AddResult> {
+  const args = ["add", source, "--json"];
+  if (dryRun) args.splice(2, 0, "--dry-run");
+  return JSON.parse(await engine(args)) as AddResult;
 }
 
 export type LinkResult = { name: string; root: string | null; actions: string[] };

@@ -13,14 +13,6 @@ export async function load(): Promise<void> {
 
 const ROW_LIMIT = 60;
 
-// scan --json carries bodyBytes and the per root link kind; Skill is the narrow
-// shape the list needs, so the inspector widens it here instead of forking it.
-type SkillRow = Skill & { bodyBytes?: number; links?: Record<string, string> };
-
-function row(skill: Skill): SkillRow {
-  return skill as SkillRow;
-}
-
 function linkedRoots(skill: Skill): string[] {
   return [...new Set([...skill.project, ...skill.global])];
 }
@@ -43,7 +35,7 @@ function knownRoots(skill: Skill): string[] {
 
 function folderRow(skill: Skill, root: string): string {
   const linked = linkedRoots(skill).includes(root);
-  const link = linked && row(skill).links?.[root] === "link";
+  const link = linked && skill.links?.[root] === "link";
   const glyph = link ? "↪" : "▣";
   const kind = linked ? (link ? "link" : "dir") : "off";
   const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`;
@@ -108,7 +100,7 @@ export function render(): string {
   const roots = selected ? knownRoots(selected) : [];
   const linked = selected ? linkedRoots(selected).length : 0;
   const target = selected ? (linkedRoots(selected)[0] ?? "") : "";
-  const bodyBytes = selected ? (row(selected).bodyBytes ?? 0) : 0;
+  const bodyBytes = selected?.bodyBytes ?? 0;
 
   const insp = selected ? `
     ${label("inspector")}

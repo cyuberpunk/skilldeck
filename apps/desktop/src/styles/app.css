@@ -152,7 +152,7 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .kv { display: flex; justify-content: space-between; gap: 12px; font: 400 var(--text-xs)/1.5 var(--font-mono); }
 .kv .k { color: var(--color-ink-faint); font-family: var(--font-ui); }
 .kv .v { color: var(--color-ink); }
-.folder { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; height: 28px; font: 400 var(--text-xs)/1 var(--font-mono); }
+.folder { display: grid; grid-template-columns: 16px 1fr auto 40px; align-items: center; gap: 10px; height: 28px; font: 400 var(--text-xs)/1 var(--font-mono); }
 .folder .m { color: var(--color-scope-global); }
 .folder .p { color: var(--color-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder .k { color: var(--color-ink-faint); }

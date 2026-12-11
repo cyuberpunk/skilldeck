@@ -121,7 +121,7 @@ ACCEPT: skills view matches frame -IQ_miktjY (dark) and s7rAxMjRIh (light): rail
 VERIFY: pnpm check; build; screenshot dark and light into docs/shots/skills-*; compare against the frames; keyboard up/down moves selection; make check-constraints.
 DEPS: P0-T03. FILES: src/views/skills.ts, src/ui/table.ts. SCOPE: M.
 
-### [ ] P2-T02 Skills inspector slice
+### [x] P2-T02 Skills inspector slice
 ACCEPT: inspector shows scope chips, catalog and body cost rows, folder list with dir or link label, ACTIVE IN count with one toggle per agent root, hint copy, Add another agent and Open folder actions. Toggling calls attach or detach, refreshes list counts, and never deletes the library copy. Favourite action works from the inspector and the row.
 VERIFY: manual attach and detach on a temp home with --home; list and rail counts update; library still exists after detach; pnpm check; make check-constraints.
 DEPS: P2-T01. FILES: src/views/skills.ts, src/engine.ts, src-tauri/src/lib.rs (open folder command). SCOPE: M.
