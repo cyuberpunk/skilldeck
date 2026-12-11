@@ -97,6 +97,14 @@ class Skilldeck < Formula
     end
   end
 
+  def post_install
+    target = File.join(Dir.home, ".agents", "library", "skills", "skill-manager-engine")
+    FileUtils.mkdir_p(target)
+    %w[skill_manager.py session.py agents.py agent_registry.py].each do |name|
+      FileUtils.cp((libexec/name).to_s, File.join(target, name))
+    end
+  end
+
   test do
     assert_match version.to_s, shell_output("#{{bin}}/skilldeck --version")
     assert_predicate libexec/"skill_manager.py", :exist?
