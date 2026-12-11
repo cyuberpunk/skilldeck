@@ -319,9 +319,10 @@ export async function importItems(dryRun: boolean, repo = ".", only?: string[]):
   return JSON.parse(await engine(args)) as ImportItem[];
 }
 
-export async function addSource(source: string, dryRun: boolean): Promise<AddResult> {
+export async function addSource(source: string, dryRun: boolean, only?: string[]): Promise<AddResult> {
   const args = ["add", source];
   if (dryRun) args.push("--dry-run");
+  for (const name of only ?? []) args.push("--only", name);
   args.push("--json");
   return JSON.parse(await engine(args)) as AddResult;
 }

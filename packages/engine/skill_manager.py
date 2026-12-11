@@ -1601,7 +1601,8 @@ def _find_skills(root: Path) -> list[Path]:
     return found
 
 
-def _add_run(home: Path, source: str, dry_run: bool = False) -> tuple[dict, list[str]]:
+def _add_run(home: Path, source: str, dry_run: bool = False,
+             only: set[str] | None = None) -> tuple[dict, list[str]]:
     """Copy skills from a git URL or a local folder into the library.
 
     Nothing is linked here: the skill lands in the library and the list shows it as
@@ -1629,6 +1630,9 @@ def _add_run(home: Path, source: str, dry_run: bool = False) -> tuple[dict, list
             return res, [f"no SKILL.md found in {label}"]
         for src in skills:
             name = src.name
+            # Without --only every skill folder in the source is offered.
+            if only is not None and name not in only:
+                continue
             if not SAFE_NAME_RE.match(name):
                 found.append({"name": name, "path": str(src), "action": "skip"})
                 lines.append(f"skip {name}: unsafe name")
@@ -1649,9 +1653,10 @@ def _add_run(home: Path, source: str, dry_run: bool = False) -> tuple[dict, list
     return {"source": label, "kind": kind, "found": found, "cloned": kind == "git"}, lines
 
 
-def add_source(home: Path, source: str, dry_run: bool = False) -> list[str]:
+def add_source(home: Path, source: str, dry_run: bool = False,
+               only: set[str] | None = None) -> list[str]:
     """Human output for add: one line per skill folder, in the same order."""
-    return _add_run(home, source, dry_run)[1]
+    return _add_run(home, source, dry_run, only)[1]
 
 # ---------------------------------------------------------------- import
 
@@ -1959,6 +1964,8 @@ def main(argv=None) -> int:
 
     ad = sub.add_parser("add")
     ad.add_argument("source")
+    ad.add_argument("--only", action="append", default=[], metavar="NAME",
+                    help="add only this skill folder from the source; repeatable")
     ad.add_argument("--dry-run", action="store_true", dest="dry_run")
     ad.add_argument("--json", action="store_true", dest="json")
 
@@ -2094,7 +2101,8 @@ def main(argv=None) -> int:
     elif a.cmd == "tag":
         print("\n".join(set_tag(home, a.name, a.tag, a.action == "add")))
     elif a.cmd == "add":
-        res, lines = _add_run(home, a.source, dry_run=a.dry_run)
+        only = set(a.only) if a.only else None
+        res, lines = _add_run(home, a.source, dry_run=a.dry_run, only=only)
         print(json.dumps(res, indent=2) if a.json else
               ("\n".join(lines) if lines else "nothing to add"))
     elif a.cmd == "import":

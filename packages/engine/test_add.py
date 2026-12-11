@@ -158,6 +158,25 @@ def test_add_json_clone_shape():
         assert res["found"][0]["name"] == "async-rust", res
 
 
+def test_add_only_flag_limits_the_work():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        src = Path(tmp) / "src"
+        for name in ("alpha", "beta"):
+            d = src / name
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text("# skill\n", encoding="utf8")
+
+        dry = run_json(home, "add", str(src), "--only", "alpha", "--dry-run", "--json")
+        assert [row["name"] for row in dry["found"]] == ["alpha"], dry
+
+        run_json(home, "add", str(src), "--only", "alpha", "--json")
+        lib = sm.library_root(home)
+        assert (lib / "alpha").is_dir(), sorted(p.name for p in lib.iterdir())
+        assert not (lib / "beta").exists(), "the unpicked folder must not be copied"
+
+
 if __name__ == "__main__":
     test_add_from_local_folder()
     test_add_single_skill_folder()
@@ -168,4 +187,5 @@ if __name__ == "__main__":
     test_add_json_dry_run_shape()
     test_add_json_run_and_skip()
     test_add_json_clone_shape()
+    test_add_only_flag_limits_the_work()
     print("ok: all add tests passed")
