@@ -98,6 +98,11 @@ ACCEPT: scan --json rows gain bodyBytes (sum of every regular file in the skill 
 VERIFY: temp home suites for scan and targets; make test; make check-constraints; real scan row showing bytes next to bodyBytes.
 DEPS: none. FILES: skill_manager.py, engine test suites. SCOPE: M.
 
+### [x] P1-T10 Profile metadata for the detail screen
+ACCEPT: profiles --json keeps name, description, global, project, mcp and adds updatedAt (file mtime as epoch seconds, 0 when unreadable) and skills (distinct names across both lists). No other profile command changes shape.
+VERIFY: test_profiles_write.py covers updatedAt, the distinct count and the empty profile; make test; make check-constraints.
+DEPS: P1-T02. FILES: skill_manager.py, test_profiles_write.py. SCOPE: XS.
+
 ## Checkpoint P1 (human review)
 - [ ] Fifteen engine suites green, no skipped tests
 - [ ] Every JSON shape the desktop consumes has a test

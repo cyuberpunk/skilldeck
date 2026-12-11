@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -223,6 +224,66 @@ def test_save_and_duplicate_human_output():
         assert "duplicated profile coding -> copy" in out, out
 
 
+def test_profiles_json_reports_updated_at_from_the_file_mtime():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        write_skill(home, "alpha")
+        sm.profile_save(home, "coding", "", ["alpha"], [], [])
+        path = home / sm.PROFILES / "coding.json"
+        os.utime(path, (1700000000, 1700000000))
+
+        prof = run_cli(home, "profiles", "--json")["coding"]
+
+        assert "updatedAt" in prof, prof
+        assert prof["updatedAt"] == 1700000000, prof
+        assert prof["updatedAt"] == int(path.stat().st_mtime), prof
+
+
+def test_profiles_json_counts_distinct_skills_across_both_scopes():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / sm.PROFILES).mkdir(parents=True)
+        (home / sm.PROFILES / "coding.json").write_text(json.dumps({
+            "name": "coding", "description": "hand written",
+            "global": ["alpha", "beta"], "project": ["alpha"], "mcp": []}))
+
+        prof = run_cli(home, "profiles", "--json")["coding"]
+
+        assert prof["skills"] == 2, prof
+
+
+def test_profiles_json_empty_profile_stays_and_reports_zero_skills():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        sm.profile_save(home, "blank", "", [], [], [])
+
+        rows = run_cli(home, "profiles", "--json")
+
+        assert "blank" in rows, rows
+        assert rows["blank"]["skills"] == 0, rows["blank"]
+        assert rows["blank"]["global"] == [], rows["blank"]
+        assert rows["blank"]["project"] == [], rows["blank"]
+
+
+def test_profiles_json_keeps_the_five_stored_keys():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        for name in ("alpha", "beta"):
+            write_skill(home, name)
+        sm.profile_save(home, "coding", "day to day", ["alpha"], ["beta"],
+                        ["context7"])
+
+        prof = run_cli(home, "profiles", "--json")["coding"]
+
+        assert prof["name"] == "coding", prof
+        assert prof["description"] == "day to day", prof
+        assert prof["global"] == ["alpha"], prof
+        assert prof["project"] == ["beta"], prof
+        assert prof["mcp"] == ["context7"], prof
+        assert set(prof) == {"name", "description", "global", "project", "mcp",
+                             "updatedAt", "skills"}, sorted(prof)
+
+
 if __name__ == "__main__":
     test_save_creates_0600_profile_with_both_scopes()
     test_save_overwrites_an_existing_profile()
@@ -235,4 +296,8 @@ if __name__ == "__main__":
     test_apply_no_global_skips_global_and_has_no_warning()
     test_apply_never_deletes_library_skills()
     test_save_and_duplicate_human_output()
+    test_profiles_json_reports_updated_at_from_the_file_mtime()
+    test_profiles_json_counts_distinct_skills_across_both_scopes()
+    test_profiles_json_empty_profile_stays_and_reports_zero_skills()
+    test_profiles_json_keeps_the_five_stored_keys()
     print("ok: all profile write tests passed")

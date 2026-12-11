@@ -739,6 +739,18 @@ def load_profile(home: Path, name: str) -> dict:
     return prof
 
 
+def profile_summary(home: Path, name: str) -> dict:
+    """A profile as a listing wants it: its stored keys plus file mtime and skill count."""
+    prof = load_profile(home, name)
+    try:
+        prof["updatedAt"] = int((profiles_dir(home) / f"{name}.json").stat().st_mtime)
+    except OSError:
+        prof["updatedAt"] = 0
+    # a skill listed in both scopes still loads once
+    prof["skills"] = len(set(prof["global"]) | set(prof["project"]))
+    return prof
+
+
 def validate_profile(home: Path, prof: dict) -> None:
     lib = library_root(home)
     names = prof["global"] + prof["project"]
@@ -2117,7 +2129,7 @@ def main(argv=None) -> int:
     elif a.cmd == "profiles":
         names = list_profiles(home)
         if a.json:
-            print(json.dumps({n: load_profile(home, n) for n in names}, indent=2))
+            print(json.dumps({n: profile_summary(home, n) for n in names}, indent=2))
         else:
             st = load_state(home)
             for n in names:
