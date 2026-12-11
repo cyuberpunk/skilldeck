@@ -111,6 +111,7 @@ export type State = {
   usage: UsageData | null;
   profiles: Profile[];
   activeProfile: string;
+  profileDetail: boolean;
   notice: string;
   selected: Record<View, string>;
 };
@@ -128,6 +129,7 @@ export const state: State = {
   usage: null,
   profiles: [],
   activeProfile: "",
+  profileDetail: false,
   notice: "",
   selected: { skills: "", favourites: "", profiles: "", mcp: "", agents: "", versions: "", usage: "" },
 };

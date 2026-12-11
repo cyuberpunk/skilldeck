@@ -1,7 +1,7 @@
 import type { Profile } from "../engine";
 import { applyProfile, duplicateProfile, loadProfiles, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
-import { esc } from "../ui/format";
+import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
 
@@ -26,9 +26,58 @@ function rows(items: string[], unit: string): string {
   return `<div class="insp-list">${shown}${tail}</div>`;
 }
 
+// The detail is a route variant of this view, not a separate rail item.
+function detail(profile: Profile): string {
+  const scopeOf = (names: string[]): string => {
+    const known = new Map(state.skills.map((s) => [s.name, s.scope] as const));
+    const counts = new Map<string, number>();
+    for (const name of names) {
+      const scope = known.get(name) ?? "missing";
+      counts.set(scope, (counts.get(scope) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([scope, n]) => `${n} ${scope}`).join(" · ") || "none";
+  };
+  const catalog = state.skills.filter((s) => [...profile.global, ...profile.project].includes(s.name))
+    .reduce((sum, s) => sum + s.bytes, 0);
+  const included = [...profile.global.map((name) => [name, "global"] as const), ...profile.project.map((name) => [name, "project"] as const)];
+  const applied = profile.name === state.activeProfile;
+  return `<div class="toolbar"><button class="pill" id="profile-back">← Profiles</button><h1>${esc(profile.name)}</h1><span class="counts">${profile.global.length} global · ${profile.project.length} project · ${profile.mcp.length} mcp</span></div>
+    <div class="stats">
+      <div class="stat"><span class="label">skills</span><span class="value">${skillCount(profile)}</span><span class="hint">included in this profile</span></div>
+      <div class="stat"><span class="label">global</span><span class="value">${profile.global.length}</span><span class="hint">${scopeOf(profile.global)}</span></div>
+      <div class="stat"><span class="label">project</span><span class="value">${profile.project.length}</span><span class="hint">${scopeOf(profile.project)}</span></div>
+      <div class="stat"><span class="label">catalog</span><span class="value">${human(catalog)}</span><span class="hint">tokens when loaded</span></div>
+    </div>
+    <div class="list">${tableHead("phead", ["skill", "scope", "folders", "cost"])}<div class="rows">${included.map(([name, scope]) => {
+      const skill = state.skills.find((s) => s.name === name);
+      return tableRow("prow", [
+        `<span class="pname">${esc(name)}</span>`,
+        `<span class="pdesc">${scope}</span>`,
+        `<span class="pcount">${skill ? `${folders(skill)} folder${folders(skill) === 1 ? "" : "s"}` : "missing"}</span>`,
+        `<span class="pmcp">${skill ? human(bytesTokens(skill.bytes)) : "—"}</span>`,
+      ], "");
+    }).join("")}</div></div>
+    <aside class="insp">
+      ${label("profile")}
+      <h2>${esc(profile.name)}</h2>
+      ${chipRow([chip(applied ? "applied" : "idle", applied ? "accent" : "plain"), chip(`${skillCount(profile)} skills`), chip(`${profile.mcp.length} mcp`)])}
+      ${profile.description ? `<p class="hint">${esc(profile.description)}</p>` : ""}
+      ${hair()}
+      ${label(`included · ${included.length}`)}
+      ${included.length === 0 ? '<p class="hint">No skills included.</p>' : `<div class="insp-list">${included.slice(0, LIST_LIMIT).map(([name]) => `<div class="folder"><span class="m">·</span><span class="p">${esc(name)}</span><span class="k">skill</span></div>`).join("")}${included.length > LIST_LIMIT ? `<div class="folder"><span class="m">·</span><span class="p">${included.length - LIST_LIMIT} more</span><span class="k">skill</span></div>` : ""}</div>`}
+      ${profile.mcp.length > 0 ? `${label("mcp")}${rows(profile.mcp, "server")}` : ""}
+      <p class="hint">Dates are not recorded by the engine yet, so this screen shows content only.</p>
+      <div class="spacer"></div>
+      <div class="insp-actions">
+        <button class="pill" id="detail-apply" data-name="${esc(profile.name)}" style="justify-content:center">Apply to project</button>
+      </div>
+    </aside>`;
+}
+
 export function render(): string {
   const applied = state.profiles.find((p) => p.name === state.activeProfile);
   const selected = state.profiles.find((p) => p.name === state.selected.profiles) ?? applied;
+  if (state.profileDetail && selected) return detail(selected);
   const groups: Array<{ title: string; items: Profile[] }> = [
     { title: "applied", items: applied ? [applied] : [] },
     { title: "saved", items: state.profiles.filter((p) => p.name !== state.activeProfile) },

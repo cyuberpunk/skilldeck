@@ -135,8 +135,18 @@ function wire(): void {
       if (target.dataset.toggleMcp) return;
       const view = row.dataset.select as View;
       state.selected[view] = row.dataset.name ?? "";
+      // A profile row opens its detail; the data is already loaded.
+      if (view === "profiles") state.profileDetail = true;
       render();
     });
+  });
+  document.getElementById("profile-back")?.addEventListener("click", () => {
+    state.profileDetail = false;
+    render();
+  });
+  document.getElementById("detail-apply")?.addEventListener("click", () => {
+    const name = (document.getElementById("detail-apply") as HTMLElement).dataset.name ?? "";
+    void profiles.apply(name).then(render);
   });
   root.querySelectorAll<HTMLElement>("[data-toggle-mcp]").forEach((toggle) => {
     toggle.addEventListener("click", (event) => {
