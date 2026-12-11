@@ -151,7 +151,7 @@ ACCEPT: matches pIPXm_8Hjm and URZicSCqbE: toolbar with name and counts, four ti
 VERIFY: open detail for an applied and for an idle profile; counts match engine JSON; pnpm check; screenshots; make check-constraints.
 DEPS: P2-T08. FILES: src/views/profile-detail.ts, src/app.ts. SCOPE: S.
 
-### [ ] P2-T10 Profile edit slice
+### [x] P2-T10 Profile edit slice
 ACCEPT: matches jAPujPoudn and FQgMAWCiYj: name and description fields with validation, filter field, per skill checkbox list grouped by scope, live summary of catalog, saved tokens and MCP servers, Save and Save as new wired to P1-T02, unsaved changes indicator.
 VERIFY: create a profile from scratch on a temp home; validation rejects uppercase or spaces in the name before save; save then reopen shows the same selection; pnpm check; screenshots; make check-constraints.
 DEPS: P2-T09, P1-T02. FILES: src/views/profile-edit.ts, src/ui/checkbox.ts, src/engine.ts. SCOPE: M.

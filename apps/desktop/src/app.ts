@@ -5,6 +5,7 @@ import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
 import * as mcp from "./views/mcp";
+import * as profileEdit from "./views/profile-edit";
 import * as profiles from "./views/profiles";
 import * as skills from "./views/skills";
 import * as usage from "./views/usage";
@@ -14,6 +15,7 @@ const routes = {
   skills: { load: skills.load, render: skills.render },
   favourites: { load: favourites.load, render: favourites.render },
   profiles: { load: profiles.load, render: profiles.render },
+  "profile-edit": { load: profileEdit.load, render: profileEdit.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -159,6 +161,42 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("new-profile")?.addEventListener("click", () => {
+    profileEdit.start();
+    state.view = "profile-edit";
+    render();
+  });
+  document.getElementById("edit-profile")?.addEventListener("click", () => {
+    const name = (document.getElementById("edit-profile") as HTMLElement).dataset.name ?? "";
+    profileEdit.start(name);
+    state.view = "profile-edit";
+    render();
+  });
+  const wireField = (id: string, apply: (value: string) => void): void => {
+    const field = document.getElementById(id) as HTMLInputElement | null;
+    field?.addEventListener("input", () => {
+      apply(field.value);
+      render();
+      const again = document.getElementById(id) as HTMLInputElement | null;
+      again?.focus();
+      again?.setSelectionRange(again.value.length, again.value.length);
+    });
+  };
+  wireField("profile-name", (value) => profileEdit.setName(value));
+  wireField("profile-description", (value) => profileEdit.setDescription(value));
+  wireField("profile-filter", (value) => profileEdit.setFilter(value));
+  root.querySelectorAll<HTMLElement>("[data-check]").forEach((row) => {
+    row.querySelector("input")?.addEventListener("change", () => {
+      profileEdit.toggle(row.dataset.check ?? "", (row.dataset.checkScope as "global" | "project") ?? "global");
+      render();
+    });
+  });
+  document.getElementById("profile-save")?.addEventListener("click", () => {
+    void profileEdit.save().then(() => render());
+  });
+  document.getElementById("profile-save-as")?.addEventListener("click", () => {
+    void profileEdit.saveAsNew().then(() => render());
+  });
   document.getElementById("open-transcript")?.addEventListener("click", () => {
     const path = (document.getElementById("open-transcript") as HTMLElement).dataset.path ?? "";
     void usage.openTranscript(path).then(render);

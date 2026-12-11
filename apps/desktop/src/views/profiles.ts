@@ -69,6 +69,7 @@ function detail(profile: Profile): string {
       <p class="hint">Dates are not recorded by the engine yet, so this screen shows content only.</p>
       <div class="spacer"></div>
       <div class="insp-actions">
+        <button class="pill" id="edit-profile" data-name="${esc(profile.name)}" style="justify-content:center">Edit</button>
         <button class="pill" id="detail-apply" data-name="${esc(profile.name)}" style="justify-content:center">Apply to project</button>
       </div>
     </aside>`;
@@ -110,6 +111,7 @@ export function render(): string {
     ${selected.mcp.length > 0 ? `${label("mcp")}${rows(selected.mcp, "server")}` : ""}
     <p class="hint">Applying writes the global list into every agent root and the project list into the repo the app runs in. Library skills are never deleted.</p>
     <div class="insp-actions">
+      <button class="pill" id="edit-profile" data-name="${esc(selected.name)}" style="justify-content:center">Edit</button>
       <button class="pill" id="apply-profile" data-name="${esc(selected.name)}" style="justify-content:center">Apply to project</button>
       <button class="pill" id="duplicate-profile" data-name="${esc(selected.name)}" style="justify-content:center">Duplicate</button>
     </div>`
@@ -117,7 +119,7 @@ export function render(): string {
 
   const totalSkills = state.profiles.reduce((sum, p) => sum + skillCount(p), 0);
   const totalMcp = state.profiles.reduce((sum, p) => sum + p.mcp.length, 0);
-  return `<div class="toolbar"><h1>Profiles</h1><span class="counts"><b>${state.profiles.length} saved</b> ${applied ? `· ${esc(applied.name)} applied` : "· none applied"}</span></div>
+  return `<div class="toolbar"><h1>Profiles</h1><span class="counts"><b>${state.profiles.length} saved</b> ${applied ? `· ${esc(applied.name)} applied` : "· none applied"}</span><span class="spacer"></span><button class="pill" id="new-profile">New profile</button></div>
     <div class="stats">
       <div class="stat"><span class="label">profiles</span><span class="value">${state.profiles.length}</span><span class="hint">saved selections</span></div>
       <div class="stat"><span class="label">applied</span><span class="value">${applied ? 1 : 0}</span><span class="hint">${applied ? esc(applied.name) : "none yet"}</span></div>
