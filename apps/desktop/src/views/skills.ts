@@ -11,19 +11,33 @@ export async function load(): Promise<void> {
 
 // ---------------------------------------------------------------- skills
 
+function segButton(group: string, label: string): string {
+  return `<button data-group="${group}" data-on="${state.group === group}">${label}</button>`;
+}
+
 export function render(): string {
   const rows = sortedSkills();
   const on = state.skills.filter((s) => s.loaded).length;
-  const favorites = state.skills.filter((s) => s.favorite).length;
+  const catalog = state.skills.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
+  const enabledMcp = state.mcp.filter((m) => m.enabled);
+  const mcpOn = enabledMcp.length;
+  const mcpTokens = enabledMcp.reduce((sum, m) => sum + (m.tokens ?? 0), 0);
+  const outdated = state.versions?.counts.outdated ?? 0;
+  const sources = state.versions ? Object.keys(state.versions.items).length : 0;
   const selected = state.skills.find((s) => s.name === state.selected.skills);
   const groups = new Map<string, Skill[]>();
-  for (const skill of rows) groups.set(skill.scope, [...(groups.get(skill.scope) ?? []), skill]);
+  for (const skill of rows) {
+    const key = state.group === "flat" ? "" : state.group === "collection" ? skill.owner || "local" : skill.scope;
+    groups.set(key, [...(groups.get(key) ?? []), skill]);
+  }
 
   const list = rows.length === 0
     ? `<div class="empty">No skills yet. Run skilldeck import in a terminal, then press r.</div>`
     : [...groups.entries()].map(([scope, items]) => {
         const total = items.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
-        const head = `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
+        const head = scope === ""
+          ? ""
+          : `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
         const body = items.map((s) => {
           const mark = s.scope === "both" ? "both" : folders(s) === 1 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
@@ -57,12 +71,12 @@ export function render(): string {
     <button class="pill" id="favorite" style="justify-content:center">${selected.favorite ? "Remove favorite" : "Mark favorite"}</button>`
     : `<p class="hint">Select a skill to inspect it.</p>`;
 
-  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills" value="${esc(state.query)}"><kbd>/</kbd></label></div>
+  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags, agents" value="${esc(state.query)}"><kbd>/</kbd></label><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>
     <div class="stats">
-      <div class="stat"><span class="label">skills</span><span class="value">${state.skills.length}</span><span class="hint">in the library</span></div>
-      <div class="stat"><span class="label">loading</span><span class="value">${on}</span><span class="hint">linked into agent roots</span></div>
-      <div class="stat"><span class="label">favorites</span><span class="value">${favorites}</span><span class="hint">marked, no link change</span></div>
-      <div class="stat"><span class="label">catalog</span><span class="value">${human(state.skills.reduce((sum, s) => sum + bytesTokens(s.bytes), 0))}</span><span class="hint">tokens per session</span></div>
+      <div class="stat"><span class="label">catalog cost</span><span class="value">${human(catalog)}</span><span class="hint">tokens per session start</span></div>
+      <div class="stat"><span class="label">mcp schemas</span><span class="value">${human(mcpTokens)}</span><span class="hint">${mcpOn} of ${state.mcp.length} servers on</span></div>
+      <div class="stat"><span class="label">agent folders</span><span class="value">${state.agents.length}</span><span class="hint">detected on this machine</span></div>
+      <div class="stat"><span class="label">updates</span><span class="value">${outdated}</span><span class="hint">of ${sources} sources checked</span></div>
     </div>
     <div class="list">${tableHead("list-head", ["", "skill", "folders", "cost"])}<div class="rows">${list}</div></div>
     <aside class="insp">${insp}</aside>`;

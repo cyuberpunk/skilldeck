@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { loadProfiles, root, scopeMark, state } from "./engine";
+import { loadProfiles, loadVersions, root, scopeMark, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
@@ -56,6 +56,16 @@ function statusBar(): string {
 
 // ---------------------------------------------------------------- shell
 
+async function boot(): Promise<void> {
+  try { await loadProfiles(); } catch (err) { state.error = String(err); }
+  await loadView("skills");
+  await loadView("mcp");
+  await loadView("agents");
+  // Versions reach the network when the cache is stale, so it never blocks the first paint.
+  try { await loadVersions(); } catch (err) { state.error = String(err); }
+  render();
+}
+
 function render(): void {
   applyTheme();
   const on = state.skills.filter((s) => s.loaded).length;
@@ -99,6 +109,13 @@ function render(): void {
 }
 
 function wire(): void {
+  root.querySelectorAll<HTMLElement>("[data-group]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.group = button.dataset.group as typeof state.group;
+      render();
+    });
+  });
+
   root.querySelectorAll<HTMLElement>("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       state.view = button.dataset.view as View;
@@ -159,8 +176,5 @@ export function start(): void {
   });
 
   render();
-  void loadProfiles()
-    .then(() => loadView("skills"))
-    .then(() => loadView("mcp"))
-    .then(() => loadView("agents"));
+  void boot();
 }

@@ -64,6 +64,9 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--color-ink); font: 400 var(--text-sm)/1 var(--font-ui); }
 .search input::placeholder { color: var(--color-ink-faint); }
 .search kbd { font: 400 var(--text-label)/1 var(--font-mono); border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 3px 5px; }
+.seg { display: flex; align-items: center; gap: 2px; height: 34px; padding: 3px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); }
+.seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--color-ink-faint); font: 500 var(--text-xs)/1 var(--font-ui); cursor: pointer; }
+.seg button[data-on="true"] { background: var(--color-raised); color: var(--color-ink); }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 20px 24px 0; }
 .stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 12px; }
 .stat .label { font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
