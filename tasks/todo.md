@@ -76,7 +76,7 @@ ACCEPT: config add global|project <path> and config remove global|project <path>
 VERIFY: test_custom_paths.py covers add, remove, duplicate add, absolute path rejected, parent path rejected, file created with 0600 when missing; make test.
 DEPS: none. FILES: skill_manager.py, test_custom_paths.py. SCOPE: S.
 
-### [ ] P1-T06 MCP toggle result with notice
+### [x] P1-T06 MCP toggle result with notice
 ACCEPT: mcp on|off <name> --json returns {name, enabled, changed, note} where note warns that a running agent may rewrite its configuration; the write path is unchanged otherwise.
 VERIFY: test_mcp_toggle.py asserts the shape and that toggle twice returns changed false; make test.
 DEPS: none. FILES: skill_manager.py, test_mcp_toggle.py. SCOPE: XS.
@@ -99,7 +99,7 @@ ACCEPT: inspector shows scope chips, catalog and body cost rows, folder list wit
 VERIFY: manual attach and detach on a temp home with --home; list and rail counts update; library still exists after detach; pnpm check; make check-constraints.
 DEPS: P2-T01. FILES: src/views/skills.ts, src/engine.ts, src-tauri/src/lib.rs (open folder command). SCOPE: M.
 
-### [ ] P2-T03 Favourites and tags slice
+### [x] P2-T03 Favourites and tags slice
 ACCEPT: new view matches frame 1u76DQbTuT and bsXUJKe2Ay: filter chips row with counts (all, favourites, tag, untagged), tag column, inspector with tags and remove, add tag, remove favourite. Actions call engine favorite and tag, then refresh. View is reachable from the rail and from a filter link on Skills.
 VERIFY: create a favourite and two tags on a temp home, reload, confirm counts and chips; remove one; pnpm check; screenshot both themes; make check-constraints.
 DEPS: P0-T03. FILES: src/views/favourites.ts, src/engine.ts, src/app.ts. SCOPE: M.

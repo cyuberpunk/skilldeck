@@ -716,7 +716,7 @@ def wl_add(home: Path, kind: str, name: str) -> list[str]:
         wl["mcp"].append(name)
         wl["mcp"].sort()
     save_state(home, st)
-    return [f"whitelisted mcp {name}"] + mcp_toggle(home, name, True)
+    return [f"whitelisted mcp {name}"] + mcp_toggle_lines(mcp_toggle(home, name, True))
 
 
 def wl_remove(home: Path, kind: str, name: str) -> list[str]:
@@ -758,7 +758,7 @@ def profile_apply(home: Path, name: str, repo: Path | None, include_global: bool
     st["mcp"] = sorted(wanted_mcp)
     for server in sorted(wanted_mcp):
         try:
-            done += mcp_toggle(home, server, True)
+            done += mcp_toggle_lines(mcp_toggle(home, server, True))
         except SystemExit as e:
             done.append(str(e))
     save_state(home, st)
@@ -766,6 +766,10 @@ def profile_apply(home: Path, name: str, repo: Path | None, include_global: bool
 
 
 # ---------------------------------------------------------------- mcp
+
+MCP_TOGGLE_NOTE = ("a running agent can rewrite its own MCP configuration and may revert this "
+                   "toggle; tell the owner and do not retry silently")
+
 
 def mcp_store(home: Path) -> Path:
     return home / MCP_STORE
@@ -864,17 +868,7 @@ def mcp_measure(home: Path) -> dict:
     return {"measuredAt": st["mcpCache"]["measuredAt"], "servers": servers}
 
 
-def dsh_running() -> bool:
-    """True when a DSH process is alive, since it rewrites the MCP store."""
-    try:
-        out = subprocess.run(["pgrep", "-f", "DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness"],
-                             capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return out.returncode == 0 and bool(out.stdout.strip())
-
-
-def mcp_toggle(home: Path, name: str, on: bool) -> list[str]:
+def mcp_toggle(home: Path, name: str, on: bool) -> dict:
     p = mcp_store(home)
     if not p.is_file():
         raise SystemExit(f"no MCP storage at {p}")
@@ -884,15 +878,18 @@ def mcp_toggle(home: Path, name: str, on: bool) -> list[str]:
         raise SystemExit(f"no MCP server named {name} (have: {', '.join(sorted(servers))})")
     if not on and name in load_state(home)["whitelist"]["mcp"]:
         raise SystemExit(f"refuse: mcp {name} is whitelisted; remove it from the whitelist first")
+    changed = bool(servers[name].get("enabled")) != on
     servers[name]["enabled"] = on
     servers[name]["updatedAt"] = int(time.time() * 1000)
     _atomic_write(p, json.dumps(d, indent=1), mode=0o600)
-    done = [f"mcp {name} {'enabled' if on else 'disabled'}: restart DSH to apply"]
-    if dsh_running():
-        done.append("note: DSH is running and owns this store. It can rewrite the file at any "
-                    "time, so this toggle may not survive. For a live change, toggle the server "
-                    "in DSH's MCP manager instead; it mounts immediately without a restart.")
-    return done
+    return {"name": name, "enabled": on, "changed": changed, "note": MCP_TOGGLE_NOTE}
+
+
+def mcp_toggle_lines(res: dict) -> list[str]:
+    lines = [f"mcp {res['name']} {'enabled' if res['enabled'] else 'disabled'}: restart DSH to apply"]
+    if res["changed"]:
+        lines.append(res["note"])
+    return lines
 
 # ---------------------------------------------------------------- usage
 
@@ -1954,7 +1951,8 @@ def main(argv=None) -> int:
         else:
             if not a.name:
                 raise SystemExit("mcp on|off needs a server name")
-            print("\n".join(mcp_toggle(home, a.name, a.action == "on")))
+            res = mcp_toggle(home, a.name, a.action == "on")
+            print(json.dumps(res, indent=2) if a.json else "\n".join(mcp_toggle_lines(res)))
     elif a.cmd == "tui":
         tui(home, Path(a.repo).resolve(), a.profile)
     return 0
