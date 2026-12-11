@@ -71,7 +71,7 @@ ACCEPT: import --dry-run --json and import --json return per item {name, dir, sc
 VERIFY: extend test_import.py and test_add.py with shape assertions; make test.
 DEPS: none. FILES: skill_manager.py, test_import.py, test_add.py. SCOPE: S.
 
-### [ ] P1-T05 Engine config write
+### [x] P1-T05 Engine config write
 ACCEPT: config add global|project <path> and config remove global|project <path> update ~/.config/skilldeck/agents.json atomically, keep the relative path rules, and report problems; config --json keeps its current shape plus a write result.
 VERIFY: test_custom_paths.py covers add, remove, duplicate add, absolute path rejected, parent path rejected, file created with 0600 when missing; make test.
 DEPS: none. FILES: skill_manager.py, test_custom_paths.py. SCOPE: S.
