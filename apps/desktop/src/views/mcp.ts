@@ -1,5 +1,8 @@
 import { engine, loadMcp, state } from "../engine";
+import { chip, chipRow } from "../ui/chips";
 import { esc, human } from "../ui/format";
+import { hair, kv, label } from "../ui/inspector";
+import { tableHead, tableRow } from "../ui/table";
 
 export async function load(): Promise<void> {
   await loadMcp();
@@ -13,16 +16,23 @@ export function render(): string {
   const tools = on.reduce((sum, m) => sum + (m.tools ?? 0), 0);
   const selected = state.mcp.find((m) => m.name === state.selected.mcp);
   const rows = [...state.mcp].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
-  const body = rows.map((m) => `<button class="server" data-select="mcp" data-name="${esc(m.name)}" data-selected="${m.name === state.selected.mcp}" data-off="${!m.enabled}">` +
-    `<span class="sname">${esc(m.name)}</span><span class="strans">${esc(m.transport.replace("streamable-http", "http"))}</span>` +
-    `<span class="stools">${m.tools === null ? "—" : m.tools + " tools"}</span><span class="scost">${m.tokens === null ? "—" : human(m.tokens)}</span>` +
-    `<span class="toggle" role="switch" data-toggle-mcp="${esc(m.name)}" data-on="${m.enabled}" aria-checked="${m.enabled}"></span></button>`).join("");
+  const body = rows.map((m) => tableRow("server", [
+    `<span class="sname">${esc(m.name)}</span>`,
+    `<span class="strans">${esc(m.transport.replace("streamable-http", "http"))}</span>`,
+    `<span class="stools">${m.tools === null ? "—" : m.tools + " tools"}</span>`,
+    `<span class="scost">${m.tokens === null ? "—" : human(m.tokens)}</span>`,
+    `<span class="toggle" role="switch" data-toggle-mcp="${esc(m.name)}" data-on="${m.enabled}" aria-checked="${m.enabled}"></span>`,
+  ], `data-select="mcp" data-name="${esc(m.name)}" data-selected="${m.name === state.selected.mcp}" data-off="${!m.enabled}"`)).join("");
   const insp = selected ? `
-    <p class="insp-label">inspector</p><h2>${esc(selected.name)}</h2>
-    <div class="chips"><span class="chip">${esc(selected.transport.replace("streamable-http", "http"))}</span><span class="chip ${selected.enabled ? "accent" : ""}">${selected.enabled ? "connected" : "disabled"}</span>${selected.tools !== null ? `<span class="chip">${selected.tools} tools</span>` : ""}</div>
-    <div class="hair"></div>
-    <div class="kv"><span class="k">schema, per session</span><span class="v">${selected.tokens === null ? "not measured" : human(selected.tokens)}</span></div>
-    <div class="hair"></div>
+    ${label("inspector")}<h2>${esc(selected.name)}</h2>
+    ${chipRow([
+      chip(esc(selected.transport.replace("streamable-http", "http"))),
+      chip(selected.enabled ? "connected" : "disabled", selected.enabled ? "accent" : "plain"),
+      selected.tools !== null ? chip(`${selected.tools} tools`) : "",
+    ])}
+    ${hair()}
+    ${kv("schema, per session", selected.tokens === null ? "not measured" : human(selected.tokens))}
+    ${hair()}
     <p class="hint">Every enabled server writes its tool schema into the prompt at session start. Turning one off frees those tokens immediately, no restart.</p>`
     : `<p class="hint">Select a server.</p>`;
   return `<div class="toolbar"><h1>MCP servers</h1><span class="counts"><b>${on.length} on</b> · ${state.mcp.length - on.length} off</span></div>
@@ -32,7 +42,7 @@ export function render(): string {
       <div class="stat"><span class="label">tools</span><span class="value">${tools}</span><span class="hint">across enabled servers</span></div>
       <div class="stat"><span class="label">idle</span><span class="value">${state.mcp.length - on.length}</span><span class="hint">configured, not paid</span></div>
     </div>
-    <div class="list"><div class="mcp-head"><span>server</span><span>transport</span><span>tools</span><span>schema</span><span></span></div><div class="rows">${body}</div></div>
+    <div class="list">${tableHead("mcp-head", ["server", "transport", "tools", "schema", ""])}<div class="rows">${body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
 

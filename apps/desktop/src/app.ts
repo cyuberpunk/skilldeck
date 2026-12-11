@@ -1,6 +1,7 @@
 import type { View } from "./engine";
 import { root, state } from "./engine";
 import { esc } from "./ui/format";
+import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
 import * as mcp from "./views/mcp";
 import * as skills from "./views/skills";
@@ -52,7 +53,7 @@ function render(): void {
   try {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
-      <div class="brand"><span class="brand-mark">sd</span><span class="brand-name">skilldeck</span></div>
+      <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
       <div class="ctx"><b>engine</b> local</div>
       <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
     </header>
