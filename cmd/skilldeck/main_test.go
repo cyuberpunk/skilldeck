@@ -1224,3 +1224,30 @@ func TestFavoriteRowShowsStar(t *testing.T) {
 		t.Fatalf("favorite row should show a star:\n%s", out)
 	}
 }
+
+func TestEngineCandidatesPreferInstalledEngine(t *testing.T) {
+	got := engineCandidates("/opt/homebrew/bin", "/Users/x")
+	want := []string{
+		"/opt/homebrew/bin/engine/skill_manager.py",
+		"/opt/homebrew/engine/skill_manager.py",
+		"/opt/homebrew/libexec/skill_manager.py",
+		"/opt/homebrew/share/skilldeck/skill_manager.py",
+		"/Users/x/.agents/library/skills/skill-manager-engine/skill_manager.py",
+		"/Users/x/.local/share/skilldeck/skill_manager.py",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("candidates = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("position %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestEngineCandidatesWithoutBinary(t *testing.T) {
+	got := engineCandidates("", "/Users/x")
+	if len(got) != 2 || !strings.Contains(got[0], ".agents/library") {
+		t.Fatalf("candidates = %v", got)
+	}
+}

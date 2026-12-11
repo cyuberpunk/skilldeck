@@ -1265,6 +1265,29 @@ var (
 	date    = "unknown"
 )
 
+// engineCandidates orders the places an engine may live. A binary installed by
+// Homebrew ships its own engine next to it, and that copy must win over the
+// folder make install writes, otherwise an upgrade keeps calling an old engine.
+func engineCandidates(exeDir, home string) []string {
+	var out []string
+	adder := func(paths ...string) { out = append(out, paths...) }
+	if exeDir != "" {
+		adder(
+			filepath.Join(exeDir, "engine/skill_manager.py"),
+			filepath.Join(exeDir, "../engine/skill_manager.py"),
+			filepath.Join(exeDir, "../libexec/skill_manager.py"),
+			filepath.Join(exeDir, "../share/skilldeck/skill_manager.py"),
+		)
+	}
+	if home != "" {
+		adder(
+			filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
+			filepath.Join(home, ".local/share/skilldeck/skill_manager.py"),
+		)
+	}
+	return out
+}
+
 func resolveEngine() string {
 	if env := os.Getenv("SKILLDECK_ENGINE"); env != "" {
 		return env
@@ -1273,29 +1296,23 @@ func resolveEngine() string {
 		return env
 	}
 	home, _ := os.UserHomeDir()
-	candidates := []string{
-		filepath.Join(home, ".agents/library/skills/skill-manager-engine/skill_manager.py"),
-		filepath.Join(home, ".local/share/skilldeck/skill_manager.py"),
-	}
+	exeDir := ""
 	if exe, err := os.Executable(); err == nil {
 		if realExe, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = realExe
 		}
-		dir := filepath.Dir(exe)
-		// Supports local build, tarball extract, and Homebrew Cellar (bin -> ../libexec or ../share).
-		candidates = append(candidates,
-			filepath.Join(dir, "engine/skill_manager.py"),
-			filepath.Join(dir, "../engine/skill_manager.py"),
-			filepath.Join(dir, "../libexec/skill_manager.py"),
-			filepath.Join(dir, "../share/skilldeck/skill_manager.py"),
-		)
+		exeDir = filepath.Dir(exe)
 	}
+	candidates := engineCandidates(exeDir, home)
 	for _, c := range candidates {
 		if _, err := os.Stat(c); err == nil {
 			return c
 		}
 	}
-	return candidates[0]
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return ""
 }
 
 func main() {
