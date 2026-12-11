@@ -61,7 +61,7 @@ ACCEPT: profile save accepts name, description, selected skills split global and
 VERIFY: packages/engine/test_profiles_write.py covers create, update, invalid name, duplicate name, apply for a repo, and that applying never deletes library skills; make test.
 DEPS: none. FILES: skill_manager.py, test_profiles_write.py, Makefile, CI. SCOPE: M. DECISION: apply both lists, global first, with the confirmation warning in the JSON result.
 
-### [ ] P1-T03 Engine versions update and pin
+### [x] P1-T03 Engine versions update and pin
 ACCEPT: versions update <name> [--dry-run] pulls the upstream blob for a source-backed skill, refuses on a dirty local change, writes a backup, and reports changed files; versions pin <name> [--dry-run] holds the current upstream sha and records it in state. Both support --json.
 VERIFY: packages/engine/test_versions_write.py covers dry run, dirty refusal, missing source, pin then current state, and that pin survives a refresh; make test.
 DEPS: none. FILES: skill_manager.py, test_versions_write.py, Makefile, CI. SCOPE: M.

@@ -19,6 +19,7 @@ test:
 	python3 $(ENGINE)/test_custom_paths.py
 	python3 $(ENGINE)/test_repos.py
 	python3 $(ENGINE)/test_profiles_write.py
+	python3 $(ENGINE)/test_versions_write.py
 	python3 $(ENGINE)/test_mcp_server.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...

@@ -169,16 +169,89 @@ def _remote_blob(source: str, path: str, ref: str):
     return _gh(["api", f"repos/{source}/contents/{path}?ref={ref}", "--jq", ".sha"])
 
 
+def _git(args: list[str], cwd: Path):
+    """Run git and return stdout, or None when git is missing or the command fails."""
+    try:
+        out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                             timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def repo_url(source: str) -> str:
+    """Git URL for a lock source: a local folder, a URL, or an owner/repo slug."""
+    local = Path(source).expanduser()
+    if local.is_dir():
+        return str(local)
+    if "://" in source or source.startswith("git@") or source.endswith(".git"):
+        return source
+    return f"https://github.com/{source}.git"
+
+
+def upstream_checkout(source: str, ref: str, dest: Path):
+    """Check out source at ref under dest. Returns (commit sha, checkout) or (None, None).
+
+    A local folder and a remote URL take the same path, so tests read a fixture
+    without the network. The caller owns dest, usually a TemporaryDirectory.
+    """
+    repo = dest / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    if _git(["init", "-q"], cwd=repo) is None:
+        return None, None
+    # shortcut: a server that refuses a shallow fetch by sha needs full history,
+    # upgrade when a real source is pinned to an unreachable commit
+    if _git(["fetch", "-q", "--depth", "1", repo_url(source), ref], cwd=repo) is None:
+        return None, None
+    sha = _git(["rev-parse", "FETCH_HEAD"], cwd=repo)
+    if not sha:
+        return None, None
+    if _git(["checkout", "-q", "--force", "FETCH_HEAD"], cwd=repo) is None:
+        return None, None
+    return sha.strip(), repo
+
+
+def skill_folder(root: Path, skill_path: str) -> Path | None:
+    """Folder holding one skill inside a checkout, from the lock's repo path."""
+    rel = Path(skill_path).parent
+    if not skill_path or ".." in rel.parts:
+        return None
+    return root / rel
+
+
+def skill_files(root: Path, skill_path: str = "") -> dict[str, str] | None:
+    """rel path -> git blob sha for every file in a skill folder, or None.
+
+    An empty skill_path reads root itself, which is how a library folder is read.
+    """
+    folder = root if not skill_path else skill_folder(root, skill_path)
+    if folder is None or not folder.is_dir():
+        return None
+    out = {}
+    for p in sorted(folder.rglob("*")):
+        rel = p.relative_to(folder)
+        if ".git" in rel.parts or p.is_symlink() or not p.is_file():
+            continue
+        out[str(rel)] = _git_blob_sha(p)
+    return out
+
+
 def versions(home: Path, state: dict, refresh: bool = False, ttl_hours: int = 6) -> dict:
     """Compare each library skill with the repository it was installed from.
 
-    States: current, outdated, unpinned (no content hash available), untracked
-    (no lock entry), local-only (file exists, lock has no source).
+    States: current, outdated, pinned (held at a sha), unpinned (no content hash
+    available), untracked (no lock entry), local-only (file exists, lock has no
+    source).
+
+    Pins and engine-synced shas live in this state file, not in the lock, so the
+    installer that owns the lock never has to know about them.
     """
     cache = state.setdefault("versions", {})
     fresh = cache.get("checkedAt", 0) + ttl_hours * 3600 > time.time()
     if cache and fresh and not refresh:
         return cache
+    pins = state.get("versionPins") or {}
+    synced = state.get("versionSync") or {}
 
     lock = {}
     try:
@@ -199,10 +272,19 @@ def versions(home: Path, state: dict, refresh: bool = False, ttl_hours: int = 6)
             items[name] = {"status": "local-only", "source": None, "note": "not installed from a repo"}
             continue
         source = ent["source"]
-        pinned = ent.get("commit")
+        # This engine's own sync record wins over the lock's install commit.
+        pinned = synced.get(name) or ent.get("commit")
+        held = pins.get(name)
         if source not in heads:
             heads[source] = _remote_head(source)
         head = heads[source]
+        if held:
+            note = f"held at {held[:8]}"
+            if head and head != held:
+                note = f"held at {held[:8]}, head {head[:8]}"
+            items[name] = {"status": "pinned", "source": source,
+                           "pinned": held[:8], "head": (head or "")[:8], "note": note}
+            continue
         state_name = "unknown"
         note = ""
         if head is None:

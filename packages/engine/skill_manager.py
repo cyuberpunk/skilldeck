@@ -21,6 +21,9 @@ PROFILES = ".agents/skill-profiles"
 STATE = ".agents/skill-state.json"
 POOL = ".dsh/skills-ondemand"
 ARCHIVE = ".dsh/skill-archive"
+# Version updates keep the replaced copy here. Import keeps its own layout under
+# ~/.dsh/import-backup; both are documented and neither one moves.
+BACKUPS = ".agents/skilldeck/backups"
 MCP_STORE = ".dsh/storages/mcp_manager.json"
 # Core roots skilldeck always writes: DSH, plus the shared project root that a
 # dozen agents read. Everything else comes from agent_registry, and only for
@@ -977,10 +980,153 @@ def agents_cmd(home: Path, repo: Path) -> dict:
 
 
 def versions_cmd(home: Path, refresh: bool) -> dict:
+    """Version list. Writes state only when the check actually refreshed it."""
     st = load_state(home)
+    before = st.get("versions")
     res = _session_module().versions(home, st, refresh=refresh)
-    save_state(home, st)
+    if st.get("versions") != before:
+        save_state(home, st)
     return res
+
+
+def _lock_entry(home: Path, name: str) -> dict:
+    """Lock entry for a source-backed skill, or exit saying why it has none."""
+    try:
+        raw = json.loads((home / _session_module().LOCK).read_text()) or {}
+        lock = raw.get("skills", {})
+    except (OSError, ValueError):
+        lock = {}
+    ent = lock.get(name) or {}
+    if not ent.get("source"):
+        raise SystemExit(f"{name}: no source; it was not installed from a repository")
+    return ent
+
+
+def _synced_sha(st: dict, ent: dict, name: str) -> str:
+    """Sha the local copy was synced from: this engine first, then the lock."""
+    sha = (st.get("versionSync") or {}).get(name) or ent.get("commit")
+    if not sha:
+        # shortcut: a lock entry without a commit leaves no baseline, so refuse
+        # instead of guessing which local edits came from upstream
+        raise SystemExit(f"{name}: no synced sha to compare against; install it from the source again")
+    return sha
+
+
+def _backup_dir(home: Path, name: str) -> Path:
+    """Free path under the version backup root so two runs never collide."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = home / BACKUPS / stamp / name
+    n = 1
+    while backup.exists():
+        backup = home / BACKUPS / f"{stamp}-{n}" / name
+        n += 1
+    return backup
+
+
+def versions_update(home: Path, name: str, dry_run: bool = False) -> dict:
+    """Replace a library skill with its upstream tree at head.
+
+    Refuses when the local copy no longer matches the synced sha, and keeps the
+    replaced copy under the backup root so the change is reversible.
+    """
+    validate_name(name, "skill")
+    sess = _session_module()
+    st = load_state(home)
+    ent = _lock_entry(home, name)
+    if not ent.get("skillPath") or ent["skillPath"].startswith("."):
+        raise SystemExit(f"{name}: the lock has no repo path for it")
+    lib = library_root(home) / name
+    if not lib.is_dir():
+        raise SystemExit(f"{name}: not in the library at {lib}")
+    from_sha = _synced_sha(st, ent, name)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        to_sha, checkout = sess.upstream_checkout(ent["source"], "HEAD", Path(tmp) / "head")
+        if not to_sha:
+            raise SystemExit(f"{name}: upstream not reachable from {ent['source']}")
+        upstream = sess.skill_files(checkout, ent["skillPath"])
+        if upstream is None:
+            raise SystemExit(f"{name}: {ent['skillPath']} is not in the upstream tree")
+        if from_sha == to_sha:
+            base = upstream
+        else:
+            base_sha, base_root = sess.upstream_checkout(ent["source"], from_sha, Path(tmp) / "base")
+            base = sess.skill_files(base_root, ent["skillPath"]) if base_sha else None
+            if base is None:
+                raise SystemExit(f"{name}: cannot read upstream at {from_sha[:8]}; refusing to overwrite")
+        local = sess.skill_files(lib)
+        if local != base:
+            raise SystemExit(f"refuse: {name} has local changes since {from_sha[:8]}")
+
+        changed = sorted(p for p in set(local) | set(upstream) if local.get(p) != upstream.get(p))
+        res = {"name": name, "source": ent["source"], "dryRun": dry_run,
+               "fromSha": from_sha, "toSha": to_sha, "changed": changed,
+               "backup": None, "updated": False}
+        if dry_run or (not changed and from_sha == to_sha):
+            return res
+        if changed:
+            backup = _backup_dir(home, name)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(lib, backup, symlinks=False)
+            folder = sess.skill_folder(checkout, ent["skillPath"])
+            for rel in changed:
+                target = lib / rel
+                if rel in upstream:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes((folder / rel).read_bytes())
+                elif target.exists():
+                    target.unlink()
+            res["backup"] = str(backup)
+            res["updated"] = True
+        st.setdefault("versionSync", {})[name] = to_sha
+        st.pop("versions", None)
+        save_state(home, st)
+        return res
+
+
+def versions_pin(home: Path, name: str, dry_run: bool = False) -> dict:
+    """Record the current upstream sha as the version this skill holds."""
+    validate_name(name, "skill")
+    sess = _session_module()
+    st = load_state(home)
+    ent = _lock_entry(home, name)
+    with tempfile.TemporaryDirectory() as tmp:
+        sha, _ = sess.upstream_checkout(ent["source"], "HEAD", Path(tmp))
+    if not sha:
+        raise SystemExit(f"{name}: upstream not reachable from {ent['source']}")
+    previous = (st.get("versionPins") or {}).get(name)
+    changed = previous != sha
+    res = {"name": name, "source": ent["source"], "dryRun": dry_run, "sha": sha,
+           "previous": previous, "changed": changed, "recorded": False}
+    if dry_run or not changed:
+        return res
+    st.setdefault("versionPins", {})[name] = sha
+    st.pop("versions", None)
+    save_state(home, st)
+    res["recorded"] = True
+    return res
+
+
+def _version_update_lines(res: dict) -> list[str]:
+    if not res["changed"]:
+        return [f"{res['name']} is current at {res['toSha'][:8]}"]
+    verb = "would update" if res["dryRun"] else "updated"
+    lines = [f"{verb} {res['name']} {res['fromSha'][:8]} -> {res['toSha'][:8]} "
+             f"({len(res['changed'])} changed)"]
+    lines += [f"  changed {p}" for p in res["changed"]]
+    if res["backup"]:
+        lines.append(f"  backup {res['backup']}")
+    return lines
+
+
+def _version_pin_lines(res: dict) -> list[str]:
+    sha = res["sha"][:8]
+    if res["dryRun"]:
+        tail = "" if res["changed"] else " (already pinned)"
+        return [f"would pin {res['name']} at {sha}{tail}"]
+    if res["recorded"]:
+        return [f"pinned {res['name']} at {sha}"]
+    return [f"{res['name']} already pinned at {sha}"]
 
 
 def tui(home: Path, repo: Path, profile: str | None) -> None:
@@ -1400,6 +1546,10 @@ def main(argv=None) -> int:
     ag.add_argument("--json", action="store_true", dest="json")
 
     vs = sub.add_parser("versions")
+    vs.add_argument("action", nargs="?", choices=["update", "pin"],
+                    help="update or pin one skill; omit to list every skill")
+    vs.add_argument("name", nargs="?")
+    vs.add_argument("--dry-run", action="store_true", dest="dry_run")
     vs.add_argument("--refresh", action="store_true")
     vs.add_argument("--json", action="store_true", dest="json")
     sub.add_parser("state").add_argument("--json", action="store_true", dest="json")
@@ -1535,16 +1685,26 @@ def main(argv=None) -> int:
                 print(f"{r['name']:16} {r['manager']:8} {r['skills']:6} {r['mcp']:4} {r['version'][:32]}")
             print(f"\n{res['total']} agents installed")
     elif a.cmd == "versions":
-        res = versions_cmd(home, a.refresh)
-        if a.json:
-            print(json.dumps(res, indent=2))
+        if a.action:
+            if not a.name:
+                raise SystemExit(f"versions {a.action} needs a skill name")
+            if a.action == "update":
+                one = versions_update(home, a.name, a.dry_run)
+                print(json.dumps(one, indent=2) if a.json else "\n".join(_version_update_lines(one)))
+            else:
+                one = versions_pin(home, a.name, a.dry_run)
+                print(json.dumps(one, indent=2) if a.json else "\n".join(_version_pin_lines(one)))
         else:
-            counts = ", ".join(f"{k}={v}" for k, v in sorted(res["counts"].items()))
-            print(f"checked {len(res['items'])} · {counts}")
-            for name, it in sorted(res["items"].items()):
-                if it["status"] == "current":
-                    continue
-                print(f"  {it['status']:10} {name:28} {it.get('source') or '-':32} {it.get('note','')}")
+            res = versions_cmd(home, a.refresh)
+            if a.json:
+                print(json.dumps(res, indent=2))
+            else:
+                counts = ", ".join(f"{k}={v}" for k, v in sorted(res["counts"].items()))
+                print(f"checked {len(res['items'])} · {counts}")
+                for name, it in sorted(res["items"].items()):
+                    if it["status"] == "current":
+                        continue
+                    print(f"  {it['status']:10} {name:28} {it.get('source') or '-':32} {it.get('note','')}")
     elif a.cmd == "state":
         st = load_state(home)
         print(json.dumps(st, indent=2) if a.json else
