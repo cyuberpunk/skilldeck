@@ -920,11 +920,17 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
                 per_repo.setdefault(cwd, {})
                 per_repo[cwd][k] = per_repo[cwd].get(k, 0) + v
     # Drop cache entries outside the window so the state file stays small.
-    st["usage"]["files"] = {k: v for k, v in cache.items()
-                            if v.get("mtime", 0) >= cutoff}
-    st["usage"].update({"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
-                        "scannedAt": int(time.time())})
-    save_state(home, st)
+    cache = {k: v for k, v in cache.items() if v.get("mtime", 0) >= cutoff}
+    st["usage"]["files"] = cache
+    usage = st["usage"]
+    fresh = (usage.get("files") != cache or usage.get("counts") != counts
+             or usage.get("perRepo") != per_repo)
+    # A repeated read with an unchanged cache must not write, so a read only
+    # home still works.
+    if fresh:
+        usage.update({"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
+                      "scannedAt": int(time.time())})
+        save_state(home, st)
     result = {"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
               "skippedFiles": skipped_files, "skippedLines": skipped_lines,
               "note": "counts only skills invoked through the skill tool, not skills loaded from the catalog"}
