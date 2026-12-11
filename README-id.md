@@ -285,6 +285,23 @@ Itu sebabnya `.agents/skills` jadi tempat paling portable untuk skill canonical:
 
 skilldeck memodelkan root utama tiap agent. Path kompatibilitas seperti Grok yang membaca `.claude/skills` belum dimodelkan, jadi tampilan per agent bisa kurang lengkap untuk agent itu.
 
+### Mengadopsi skill yang sudah ada
+
+Kalau folder agent sudah berisi skill tapi library masih kosong, jalankan import.
+Perintah ini menyalin skill ke library, menyimpan aslinya sebagai backup, lalu
+mengganti entri di folder agent dengan symlink ke library.
+
+```
+ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
+python3 "$ENGINE" import --dry-run     # lihat dulu apa yang akan diadopsi
+python3 "$ENGINE" import               # jalankan
+python3 "$ENGINE" import --repo ~/project/my-app
+```
+
+Tidak ada file yang dihapus. Asli disimpan di `~/.dsh/import-backup/<timestamp>/`.
+Kalau library sudah punya skill bernama sama dengan isi berbeda, skill itu
+dilaporkan sebagai conflict dan dibiarkan, jadi tidak ada yang tertimpa.
+
 ## Tradeoff yang perlu kamu tahu
 
 Setiap pilihan desain punya biaya. Ini yang akan kamu rasakan:
