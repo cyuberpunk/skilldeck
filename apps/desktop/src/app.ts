@@ -1,0 +1,142 @@
+import type { View } from "./engine";
+import { root, state } from "./engine";
+import { esc } from "./ui/format";
+import * as agents from "./views/agents";
+import * as mcp from "./views/mcp";
+import * as skills from "./views/skills";
+import * as usage from "./views/usage";
+import * as versions from "./views/versions";
+
+const routes = {
+  skills: { load: skills.load, render: skills.render },
+  mcp: { load: mcp.load, render: mcp.render },
+  agents: { load: agents.load, render: agents.render },
+  versions: { load: versions.load, render: versions.render },
+  usage: { load: usage.load, render: usage.render },
+};
+
+async function loadView(view: View): Promise<void> {
+  try {
+    await routes[view].load();
+    state.error = "";
+  } catch (err) {
+    state.error = String(err);
+  }
+  render();
+}
+
+function applyTheme(): void {
+  document.documentElement.dataset.doopTheme = state.theme;
+  localStorage.setItem("skilldeck-theme", state.theme);
+}
+
+function nav(view: View, label: string, count: string): string {
+  return `<button class="nav" data-view="${view}" data-active="${state.view === view}"><span class="label">${label}</span><span class="count">${esc(count)}</span></button>`;
+}
+
+function statusBar(): string {
+  const hint = state.view === "skills" ? "<span><kbd>f</kbd>favorite</span><span><kbd>/</kbd>search</span>" : "";
+  return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : "engine connected"}</span></footer>`;
+}
+
+// ---------------------------------------------------------------- shell
+
+function render(): void {
+  applyTheme();
+  const on = state.skills.filter((s) => s.loaded).length;
+  const mcpOn = state.mcp.filter((m) => m.enabled).length;
+  const viewHtml = routes[state.view].render();
+  const cut = viewHtml.indexOf('<aside class="insp">');
+  const mainHtml = cut >= 0 ? viewHtml.slice(0, cut) : viewHtml;
+  const inspHtml = cut >= 0 ? viewHtml.slice(cut) : "";
+  try {
+  root.innerHTML = `<div class="win">
+    <header class="chrome" data-tauri-drag-region>
+      <div class="brand"><span class="brand-mark">sd</span><span class="brand-name">skilldeck</span></div>
+      <div class="ctx"><b>engine</b> local</div>
+      <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
+    </header>
+    <div class="body">
+      <aside class="rail"><div class="rail-scroll">
+        <p class="rail-label">views</p>
+        ${nav("skills", "Skills", `${on}/${state.skills.length}`)}
+        ${nav("mcp", "MCP", `${mcpOn}/${state.mcp.length}`)}
+        ${nav("agents", "Agents", String(state.agents.length))}
+        ${nav("versions", "Versions", String(state.versions ? Object.keys(state.versions.items).length : 0))}
+        ${nav("usage", "Usage", String(state.usage ? Object.values(state.usage.counts).reduce((a, b) => a + b, 0) : 0))}
+      </div><div class="rail-foot">engine: python packages/engine</div></aside>
+      <section class="main">${mainHtml}</section>
+      ${inspHtml}
+    </div>
+    ${statusBar()}
+  </div>`;
+  wire();
+  } catch (err) {
+    state.error = String(err);
+    root.innerHTML = `<div class="empty">render failed: ${esc(state.error)}</div>`;
+  }
+}
+
+function wire(): void {
+  root.querySelectorAll<HTMLElement>("[data-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.view = button.dataset.view as View;
+      render();
+      void loadView(state.view);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-select]").forEach((row) => {
+    row.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.dataset.toggleMcp) return;
+      const view = row.dataset.select as View;
+      state.selected[view] = row.dataset.name ?? "";
+      render();
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-toggle-mcp]").forEach((toggle) => {
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void mcp.toggleMcp(toggle.dataset.toggleMcp ?? "").then(render);
+    });
+  });
+  root.querySelector("[data-theme-toggle]")?.addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    render();
+  });
+  document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("favorite")?.addEventListener("click", () => {
+    if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
+  });
+  const query = document.getElementById("query") as HTMLInputElement | null;
+  query?.addEventListener("input", () => {
+    state.query = query.value;
+    render();
+    const again = document.getElementById("query") as HTMLInputElement | null;
+    again?.focus();
+    again?.setSelectionRange(again.value.length, again.value.length);
+  });
+}
+
+export function start(): void {
+  const viewKeys: View[] = ["skills", "mcp", "agents", "versions", "usage"];
+  document.addEventListener("keydown", (event) => {
+    const typing = event.target instanceof HTMLInputElement;
+    const index = Number(event.key) - 1;
+    if (!typing && index >= 0 && index < viewKeys.length) {
+      state.view = viewKeys[index];
+      render();
+      void loadView(state.view);
+    }
+    if (typing) return;
+    if (event.key === "r") void loadView(state.view);
+    if (event.key === "f" && state.view === "skills" && state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
+    if (event.key === "/") {
+      event.preventDefault();
+      document.getElementById("query")?.focus();
+    }
+  });
+
+  render();
+  void loadView("skills").then(() => loadView("mcp")).then(() => loadView("agents"));
+}
