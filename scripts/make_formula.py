@@ -11,6 +11,8 @@ import re
 import subprocess
 import sys
 
+# Paths inside the release archive, not in the repo.
+ENGINE_DIR = "engine"
 ENGINE_FILES = ("skill_manager.py", "session.py", "agents.py", "agent_registry.py")
 
 
@@ -48,7 +50,7 @@ def main():
 
     version = a.tag.lstrip("v")
     install = "        bin.install \"skilldeck\"\n" + "".join(
-        f"        libexec.install \"engine/{f}\"\n" for f in ENGINE_FILES
+        f"        libexec.install \"{ENGINE_DIR}/{f}\"\n" for f in ENGINE_FILES
     )
     body = f"""# typed: false
 # frozen_string_literal: true

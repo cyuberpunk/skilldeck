@@ -831,8 +831,8 @@ This parses `ToolArgsMap` and `ToolOutputMap` from your newest DSH session trans
 ### 5. Use a custom library or test in an isolated sandbox
 
 ```bash
-python3 engine/skill_manager.py --home /tmp/fake-home scan
-SKILL_MANAGER_ENGINE=$PWD/engine/skill_manager.py ./skilldeck --repo /tmp/fake-repo
+python3 packages/engine/skill_manager.py --home /tmp/fake-home scan
+SKILL_MANAGER_ENGINE=$PWD/packages/engine/skill_manager.py ./skilldeck --repo /tmp/fake-repo
 ```
 
 ---
@@ -902,17 +902,34 @@ Every design choice here has a cost. These are the ones that will actually bite:
 ~/.dsh/storages/mcp_manager.json      # DSH MCP server enable flags (0600)
 
 repo/
-├── cmd/skilldeck/
-│   ├── main.go                       # Bubble Tea state, keybindings, subprocess bridge
-│   ├── ui.go                         # Palette, rounded capsule pills, panel chrome, meters
-│   ├── view.go                       # layout, rail, tree list, inspector, overview
-│   ╰── main_test.go                  # Model, keybinding, JSON, and responsive layout tests
-├── engine/
-│   ├── skill_manager.py              # Single writer for symlinks, profiles, MCP, usage
-│   ╰── test_skill_manager.py         # Isolated temp-home unit + security regression tests
+├── apps/
+│   ├── cli/skilldeck/                # Go TUI: Bubble Tea state, rail, tree list, inspector
+│   │   ├── main.go                   # Model, keybindings, engine subprocess bridge
+│   │   ├── ui.go                     # Palette, pills, panel chrome, meters
+│   │   ├── view.go                   # Layout, rail, tree list, inspector, overview
+│   │   ╰── main_test.go              # Model, keybinding, JSON and layout tests
+│   ├── legacy/                       # Old skillmgr prototypes, kept for reference
+│   ╰── omp-plugin/                   # Legacy OMP status-line extension
+├── packages/
+│   ╰── engine/
+│       ├── skill_manager.py          # Single writer for symlinks, profiles, MCP, usage
+│       ├── session.py                # Catalog preview and upstream version checks
+│       ├── agents.py                 # Agent detection from binaries and config dirs
+│       ├── agent_registry.py         # 78 agent definitions
+│       ╰── run-tests.sh              # Runs every engine suite
 ├── docs/shots/                       # Rendered screenshots
-├── Makefile                          # build / test / install / clean
-╰── omp-plugin/                       # Legacy OMP status-line extension
+├── .moon/workspace.yml               # Moon workspace: apps/* and packages/*
+├── moon.yml                          # Root tasks: build, test, install
+├── Makefile                          # Same tasks, usable without moon
+╰── .goreleaser.yaml                  # Archives with engine/ inside, Homebrew formula
+
+Moon runs each project:
+
+```bash
+moon run :test        # cli:test and engine:test in parallel
+moon run cli:build    # binary at the repo root
+moon run :install     # make install
+```
 ```
 
 ---
@@ -930,7 +947,7 @@ make build
 ./skilldeck --repo . --print skills --color
 
 # 4. Run tests against a specific Go test case
-GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./cmd/skilldeck -run TestWideLayout
+GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./apps/cli/skilldeck -run TestWideLayout
 ```
 
 ### Security model
