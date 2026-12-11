@@ -48,6 +48,27 @@ jobs:
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./apps/cli/skilldeck
           GOOS=linux  GOARCH=amd64 CGO_ENABLED=0 go build ./apps/cli/skilldeck
 
+  desktop:
+    name: Desktop Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        run: npm install -g pnpm@12
+
+      - name: Install workspace
+        run: pnpm install --ignore-scripts
+
+      - name: Typecheck and build frontend
+        run: pnpm -C apps/desktop build
+
   secrets:
     name: Secret Scan
     runs-on: ubuntu-latest
