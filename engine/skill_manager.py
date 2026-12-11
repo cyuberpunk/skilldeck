@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -860,6 +861,81 @@ def tui(home: Path, repo: Path, profile: str | None) -> None:
     os.execve(str(binary), args, {**os.environ, **env})
 
 
+
+# ---------------------------------------------------------------- add
+
+def _git_source(source: str, workdir: Path) -> Path:
+    """Shallow clone a git URL into workdir and return the checkout path."""
+    dest = workdir / "repo"
+    try:
+        out = subprocess.run(["git", "clone", "--depth", "1", "--quiet", source, str(dest)],
+                             capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"git clone failed: {exc}") from exc
+    if out.returncode != 0:
+        raise SystemExit(f"git clone failed: {out.stderr.strip() or out.returncode}")
+    return dest
+
+
+def _find_skills(root: Path) -> list[Path]:
+    """Skill folders under root: a directory holding SKILL.md, at most four deep."""
+    found: list[Path] = []
+    root = root.resolve()
+    if (root / "SKILL.md").is_file():
+        return [root]
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = Path(dirpath).relative_to(root)
+        if ".git" in dirnames:
+            dirnames.remove(".git")
+        if "node_modules" in dirnames:
+            dirnames.remove("node_modules")
+        if len(rel.parts) >= 4:
+            dirnames[:] = []
+            continue
+        if "SKILL.md" in filenames:
+            found.append(Path(dirpath))
+            dirnames[:] = []
+    return found
+
+
+def add_source(home: Path, source: str, dry_run: bool = False) -> list[str]:
+    """Copy skills from a git URL or a local folder into the library.
+
+    Nothing is linked here: the skill lands in the library and the list shows it as
+    off until it is attached. A name that already exists in the library is skipped.
+    """
+    lib = library_root(home)
+    done: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        if source.startswith(("http://", "https://", "git@", "ssh://")) or source.endswith(".git"):
+            root = _git_source(source, tmp_dir)
+            label = source
+        else:
+            root = Path(source).expanduser().resolve()
+            label = str(root)
+            if not root.is_dir():
+                raise SystemExit(f"no such folder: {root}")
+        skills = _find_skills(root)
+        if not skills:
+            return [f"no SKILL.md found in {label}"]
+        for src in skills:
+            name = src.name
+            if not SAFE_NAME_RE.match(name):
+                done.append(f"skip {name}: unsafe name")
+                continue
+            dest = lib / name
+            if dest.exists():
+                done.append(f"skip {name}: already in library")
+                continue
+            if dry_run:
+                done.append(f"would add {name} -> {dest}")
+                continue
+            lib.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, dest, symlinks=False)
+            done.append(f"added {name} -> {dest}")
+    return done
+
 # ---------------------------------------------------------------- import
 
 import_backup_root = lambda home: home / ".dsh" / "import-backup"
@@ -981,6 +1057,11 @@ def main(argv=None) -> int:
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
 
+    ad = sub.add_parser("add")
+    ad.add_argument("source")
+    ad.add_argument("--dry-run", action="store_true", dest="dry_run")
+    ad.add_argument("--json", action="store_true", dest="json")
+
     im = sub.add_parser("import")
     im.add_argument("--repo", default=None)
     im.add_argument("--dry-run", action="store_true", dest="dry_run")
@@ -1055,6 +1136,12 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "add":
+        res = add_source(home, a.source, dry_run=a.dry_run)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print("\n".join(res) if res else "nothing to add")
     elif a.cmd == "import":
         res = import_existing(home, Path(a.repo).resolve() if a.repo else None,
                              dry_run=a.dry_run)

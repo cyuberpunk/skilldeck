@@ -293,6 +293,7 @@ mengganti entri di folder agent dengan symlink ke library.
 
 ```
 ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
+python3 "$ENGINE" add ~/Downloads/my-skills
 python3 "$ENGINE" import --dry-run     # lihat dulu apa yang akan diadopsi
 python3 "$ENGINE" import               # jalankan
 python3 "$ENGINE" import --repo ~/project/my-app
@@ -300,7 +301,7 @@ python3 "$ENGINE" import --repo ~/project/my-app
 
 Tidak ada file yang dihapus. Asli disimpan di `~/.dsh/import-backup/<timestamp>/`.
 Kalau library sudah punya skill bernama sama dengan isi berbeda, skill itu
-dilaporkan sebagai conflict dan dibiarkan, jadi tidak ada yang tertimpa.
+dilaporkan sebagai conflict dan dibiarkan, jadi tidak ada yang tertimpa. Kalau skill datang dari luar, `add` menyalinnya dari folder lokal atau URL git ke library, tanpa langsung meng-attach.
 
 ## Tradeoff yang perlu kamu tahu
 

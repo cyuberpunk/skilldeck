@@ -12,6 +12,7 @@ test:
 	python3 engine/test_targets.py
 	python3 engine/test_mcp_toggle.py
 	python3 engine/test_import.py
+	python3 engine/test_add.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...
 
@@ -28,6 +29,7 @@ install: build
 	install -m 0600 engine/test_targets.py $(ENGINE_DIR)/test_targets.py
 	install -m 0600 engine/test_mcp_toggle.py $(ENGINE_DIR)/test_mcp_toggle.py
 	install -m 0600 engine/test_import.py $(ENGINE_DIR)/test_import.py
+	install -m 0600 engine/test_add.py $(ENGINE_DIR)/test_add.py
 
 clean:
 	rm -rf .gocache .gopath skilldeck

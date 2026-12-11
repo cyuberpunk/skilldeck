@@ -380,6 +380,8 @@ python3 "$ENGINE" mcp list
 python3 "$ENGINE" mcp measure
 python3 "$ENGINE" mcp off DoopDesign
 python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
+python3 "$ENGINE" add ~/Downloads/my-skills   # copy a folder into the library
+python3 "$ENGINE" add https://github.com/owner/skills   # shallow clone, copy skills
 python3 "$ENGINE" import --dry-run            # what would be adopted
 python3 "$ENGINE" import                      # adopt, link back, keep a backup
 ```
@@ -391,6 +393,10 @@ Nothing is deleted, and a library skill with the same name but different content
 is reported as a conflict and left untouched. Run it with `--dry-run` first.
 
 It also works for a project: `python3 "$ENGINE" import --repo ~/project/my-app`.
+
+`add` copies skills from a local folder or a git URL into the library. It finds every
+folder holding a `SKILL.md` (four levels deep), skips names the library already has, and
+does not attach anything: the skills show up as `off` until you attach them.
 
 ---
 
