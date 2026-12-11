@@ -8,22 +8,22 @@ Task status is checked here. Do not mark a task done without running its verific
 
 ## Phase 0: Baseline and shell
 
-### [ ] P0-T01 Commit the local baseline
+### [x] P0-T01 Commit the local baseline
 ACCEPT: working tree clean on branch local/desktop-v1; the three desktop fixes (layout split, window center, versions guard), SPEC.md, DESIGN.md, CONSTRAINTS.md, the constraint script, and the app.css cleanup are committed locally. No push.
 VERIFY: git status clean; git log shows one baseline commit; make test and make check-constraints pass on that commit.
 DEPS: none. FILES: git only. SCOPE: XS.
 
-### [ ] P0-T02a Extract the engine bridge, types, and formatters
+### [x] P0-T02a Extract the engine bridge, types, and formatters
 ACCEPT: src/engine.ts owns invoke plus typed loaders for scan, mcp, agents, versions, usage, profiles, state; src/ui/format.ts owns esc, human, tokens, short, folders; main.ts imports them and loses about 120 lines. No behavior change.
 VERIFY: pnpm check; pnpm build; launch the app and confirm the five views still load real data; make check-constraints.
 DEPS: P0-T01. FILES: apps/desktop/src/engine.ts, src/ui/format.ts, src/main.ts. SCOPE: S.
 
-### [ ] P0-T02b Extract the five existing views
+### [x] P0-T02b Extract the five existing views
 ACCEPT: src/views/skills.ts, mcp.ts, agents.ts, versions.ts, usage.ts each export load and render; src/app.ts owns shell, rail, view switch, keyboard, theme. main.ts becomes a thin entry. No visual change.
 VERIFY: pnpm check; pnpm build; cargo check; launch and click through all five views; screenshot each before and after in docs/shots/refactor-*; make check-constraints.
 DEPS: P0-T02a. FILES: apps/desktop/src/app.ts, src/main.ts, five files under src/views/. SCOPE: M (7 files, foundation task).
 
-### [ ] P0-T03 Shared UI primitives and layout parity
+### [x] P0-T03 Shared UI primitives and layout parity
 ACCEPT: ui/table.ts renders table head and rows with body rows 36 px and head 40 px; ui/inspector.ts renders label, hairline, kv rows; ui/chips.ts renders scope and tag chips; chrome, toolbar, rail, inspector, status heights match DESIGN.md 3.3; BrandMark renders from currentColor at 22 px in chrome and 16 px where dense. No hardcoded hex outside tokens.css.
 VERIFY: pnpm check; build; compare one screenshot per view against the frame; make check-constraints (design token and currency checks must stay green).
 DEPS: P0-T02b. FILES: src/ui/table.ts, inspector.ts, chips.ts, styles/app.css. SCOPE: M.
@@ -51,7 +51,7 @@ DEPS: P0-T01. FILES: .github/workflows/ci.yml. SCOPE: XS. CI CHANGE: ask first.
 
 ## Phase 1: Engine API gaps
 
-### [ ] P1-T01 Engine repos command
+### [x] P1-T01 Engine repos command
 ACCEPT: python3 packages/engine/skill_manager.py repos --json returns [{path, name, skills, lastUsed, active}] built from state profiles.perRepo and usage.perRepo plus directories that exist; --home is honored; no filesystem writes.
 VERIFY: new packages/engine/test_repos.py covers empty state, one repo, missing directory, duplicate repo names; make test; the JSON feeds the repo switcher.
 DEPS: none. FILES: packages/engine/skill_manager.py, test_repos.py, Makefile, .github/workflows/ci.yml. SCOPE: M.

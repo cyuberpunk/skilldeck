@@ -885,6 +885,34 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
     return result
 
 
+# ---------------------------------------------------------------- repos
+
+def repos_list(home: Path) -> list[dict]:
+    """Known repositories for the switcher. Read only.
+
+    A path is known when state records a profile or skill usage for it. A
+    directory that has since been deleted stays listed, with zero skills.
+    skills is the scan's project count for that repo, so the switcher shows
+    the same number as scan --repo.
+    """
+    st = load_state(home)
+    profiles = st["profiles"]
+    per_profile = profiles.get("perRepo") or {}
+    per_usage = (st.get("usage") or {}).get("perRepo") or {}
+    active_profile = profiles.get("active")
+    out = []
+    for path in sorted(set(per_profile) | set(per_usage)):
+        repo = Path(path)
+        out.append({
+            "path": path,
+            "name": repo.name,
+            "skills": sum(1 for r in scan(home, repo) if r["project"]),
+            "lastUsed": per_usage.get(path),
+            "active": bool(active_profile) and per_profile.get(path) == active_profile,
+        })
+    return out
+
+
 # ---------------------------------------------------------------- tui
 
 # ---------------------------------------------------------------- session
@@ -1365,6 +1393,9 @@ def main(argv=None) -> int:
     u.add_argument("--repo", default=None)
     u.add_argument("--json", action="store_true", dest="json")
 
+    rq = sub.add_parser("repos")
+    rq.add_argument("--json", action="store_true", dest="json")
+
     m = sub.add_parser("mcp")
     m.add_argument("action", choices=["list", "on", "off", "measure"])
     m.add_argument("name", nargs="?")
@@ -1527,6 +1558,15 @@ def main(argv=None) -> int:
                 print(f"  {v:>4} {k}")
             if not res["counts"]:
                 print("  (no skill calls found)")
+    elif a.cmd == "repos":
+        rows = repos_list(home)
+        if a.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                calls = sum((r["lastUsed"] or {}).values())
+                print(f"{'*' if r['active'] else ' '} {r['name']:<24} {r['skills']:>4} skills "
+                      f"{calls:>5} calls  {r['path']}")
     elif a.cmd == "mcp":
         if a.action == "measure":
             res = mcp_measure(home)
