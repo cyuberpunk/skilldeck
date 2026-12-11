@@ -4,13 +4,13 @@ project_name: skilldeck
 
 before:
   hooks:
-    - python3 engine/test_skill_manager.py
+    - python3 packages/engine/test_skill_manager.py
     - go vet ./...
     - go test ./...
 
 builds:
   - id: skilldeck
-    main: ./cmd/skilldeck
+    main: ./apps/cli/skilldeck
     binary: skilldeck
     env:
       - CGO_ENABLED=0
@@ -36,10 +36,14 @@ archives:
     files:
       - LICENSE
       - README.md
-      - engine/skill_manager.py
-      - engine/session.py
-      - engine/agents.py
-      - engine/agent_registry.py
+      - src: packages/engine/skill_manager.py
+        dst: engine/skill_manager.py
+      - src: packages/engine/session.py
+        dst: engine/session.py
+      - src: packages/engine/agents.py
+        dst: engine/agents.py
+      - src: packages/engine/agent_registry.py
+        dst: engine/agent_registry.py
 
 checksum:
   name_template: checksums.txt

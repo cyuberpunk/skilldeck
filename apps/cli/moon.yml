@@ -1,0 +1,11 @@
+$schema: https://moonrepo.dev/schemas/project.json
+
+language: go
+
+tasks:
+  build:
+    command: 'go build -o ../../skilldeck ./skilldeck'
+  vet:
+    command: 'go vet ./...'
+  test:
+    command: 'go test ./...'

@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -32,29 +34,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Python engine tests
-        run: |
-          python3 engine/test_skill_manager.py
-          python3 engine/test_agents.py
-          python3 engine/test_repair.py
-          python3 engine/test_targets.py
-          python3 engine/test_mcp_toggle.py
-          python3 engine/test_import.py
-          python3 engine/test_add.py
-          python3 engine/test_favorites.py
-          python3 engine/test_custom_paths.py
-          python3 engine/test_mcp_server.py
+      - name: Set up Moon
+        uses: moonrepo/setup-toolchain@v0
+        with:
+          moon-version: "2.6.9"
+          auto-install: false
 
-      - name: Go vet
-        run: go vet ./...
-
-      - name: Go tests
-        run: go test -race -v ./...
+      - name: Tests through moon
+        run: moon run :test
 
       - name: Cross-compile check
         run: |
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/skilldeck
-          GOOS=linux  GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/skilldeck
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./apps/cli/skilldeck
+          GOOS=linux  GOARCH=amd64 CGO_ENABLED=0 go build ./apps/cli/skilldeck
 
   secrets:
     name: Secret Scan

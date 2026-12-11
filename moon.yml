@@ -1,0 +1,9 @@
+$schema: https://moonrepo.dev/schemas/project.json
+
+tasks:
+  build:
+    command: 'make build'
+  test:
+    command: 'make test'
+  install:
+    command: 'make install'
