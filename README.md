@@ -361,6 +361,20 @@ skilldeck --json --print mcp
 skilldeck --json --print usage
 ```
 
+### Custom agent paths
+
+An agent that is not in the built-in registry can still be managed by naming its
+skill folders in `~/.config/skilldeck/agents.json`:
+
+```json
+{"global": [".myskills/skills"], "project": [".myskills/skills"]}
+```
+
+Paths are relative to the home folder for `global` and to the repository for
+`project`. Absolute paths, `~` and `..` are ignored, and `skilldeck` reports which
+entries were dropped through `config`. The roots behave like any other agent
+root: attach, detach, scan and the TUI all see them.
+
 ### Direct engine commands
 
 ```bash
@@ -385,6 +399,7 @@ python3 "$ENGINE" favorite ui-taste on       # star a skill, no links change
 python3 "$ENGINE" tag add ui-taste review   # personal tag, local only
 python3 "$ENGINE" scan --favorite           # only starred
 python3 "$ENGINE" scan --tag review         # only tagged review
+python3 "$ENGINE" config                    # custom agent roots, if any
 python3 "$ENGINE" add https://github.com/owner/skills   # shallow clone, copy skills
 python3 "$ENGINE" import --dry-run            # what would be adopted
 python3 "$ENGINE" import                      # adopt, link back, keep a backup
