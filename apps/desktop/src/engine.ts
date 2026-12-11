@@ -1,0 +1,123 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type View = "skills" | "mcp" | "agents" | "versions" | "usage";
+
+export type Skill = {
+  name: string;
+  scope: string;
+  loaded: boolean;
+  global: string[];
+  project: string[];
+  owner: string;
+  favorite: boolean;
+  tags: string[];
+  bytes: number;
+};
+
+export type McpServer = {
+  name: string;
+  enabled: boolean;
+  transport: string;
+  tools: number | null;
+  tokens: number | null;
+};
+
+export type Agent = {
+  key: string;
+  name: string;
+  installed: boolean;
+  binary: string;
+  manager: string;
+  version: string;
+  home: string;
+  skillRoots: string[];
+  skills: number;
+  mcp: number;
+  globalPath: string;
+  projectPath: string;
+};
+
+export type VersionItem = {
+  head: string;
+  note: string;
+  pinned: string;
+  source: string | null;
+  status: string;
+};
+
+export type VersionsData = {
+  checkedAt: number;
+  counts: Record<string, number>;
+  items: Record<string, VersionItem>;
+};
+
+export type UsageData = {
+  window: string;
+  counts: Record<string, number>;
+};
+
+export type State = {
+  view: View;
+  theme: "dark" | "light";
+  query: string;
+  error: string;
+  skills: Skill[];
+  mcp: McpServer[];
+  agents: Agent[];
+  versions: VersionsData | null;
+  usage: UsageData | null;
+  selected: Record<View, string>;
+};
+
+export const state: State = {
+  view: "skills",
+  theme: (localStorage.getItem("skilldeck-theme") as State["theme"]) || "dark",
+  query: "",
+  error: "",
+  skills: [],
+  mcp: [],
+  agents: [],
+  versions: null,
+  usage: null,
+  selected: { skills: "", mcp: "", agents: "", versions: "", usage: "" },
+};
+
+export const root = document.getElementById("app")!;
+export const scopeRank: Record<string, number> = { both: 0, global: 1, project: 2, off: 3, pool: 4, orphan: 5, archived: 6, broken: 7 };
+export const scopeMark: Record<string, string> = { both: "◉", global: "●", project: "○", off: "·", pool: "◇", broken: "✕" };
+
+export async function engine(args: string[]): Promise<string> {
+  return invoke<string>("engine", { args });
+}
+
+export async function loadSkills(): Promise<void> {
+  const rows = JSON.parse(await engine(["scan", "--json"])) as Skill[];
+  state.skills = rows;
+  if (!state.selected.skills && rows.length > 0) state.selected.skills = sortedSkills()[0]?.name ?? "";
+}
+
+export async function loadMcp(): Promise<void> {
+  state.mcp = JSON.parse(await engine(["mcp", "list", "--json"])) as McpServer[];
+  if (!state.selected.mcp && state.mcp.length > 0) state.selected.mcp = state.mcp[0].name;
+}
+
+export async function loadAgents(): Promise<void> {
+  const data = JSON.parse(await engine(["agents", "--json"])) as { agents: Agent[] };
+  state.agents = data.agents.filter((a) => a.installed);
+  if (!state.selected.agents && state.agents.length > 0) state.selected.agents = state.agents[0].key;
+}
+
+export async function loadVersions(): Promise<void> {
+  state.versions = JSON.parse(await engine(["versions", "--json"])) as VersionsData;
+}
+
+export async function loadUsage(): Promise<void> {
+  state.usage = JSON.parse(await engine(["usage", "--json"])) as UsageData;
+}
+
+export function sortedSkills(): Skill[] {
+  const q = state.query.toLowerCase();
+  return [...state.skills]
+    .filter((s) => (q ? s.name.toLowerCase().includes(q) : true))
+    .sort((a, b) => ((scopeRank[a.scope] ?? 9) - (scopeRank[b.scope] ?? 9)) || a.name.localeCompare(b.name));
+}
