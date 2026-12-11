@@ -66,7 +66,7 @@ ACCEPT: versions update <name> [--dry-run] pulls the upstream blob for a source-
 VERIFY: packages/engine/test_versions_write.py covers dry run, dirty refusal, missing source, pin then current state, and that pin survives a refresh; make test.
 DEPS: none. FILES: skill_manager.py, test_versions_write.py, Makefile, CI. SCOPE: M.
 
-### [ ] P1-T04 Import and add JSON parity for desktop
+### [x] P1-T04 Import and add JSON parity for desktop
 ACCEPT: import --dry-run --json and import --json return per item {name, dir, scope, action, conflict, reason}; add --dry-run --json returns {source, kind, found: [{name, path, action}], cloned: bool}. Shapes are documented in the engine docstring.
 VERIFY: extend test_import.py and test_add.py with shape assertions; make test.
 DEPS: none. FILES: skill_manager.py, test_import.py, test_add.py. SCOPE: S.

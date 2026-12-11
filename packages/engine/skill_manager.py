@@ -5,6 +5,22 @@ Library -> ~/.agents/library/skills (NOT a DSH global root; DSH scans
 ~/.agents/skills, so keeping the library elsewhere is what makes "off"
 actually off).
 All paths are injectable (home=...) so tests never touch the real ~.
+
+JSON shapes (stable; the desktop parses these):
+  import [--dry-run] --json: array with one object per agent folder, always
+    {name, dir, scope, action, conflict, reason}.
+    name: skill folder name, dir: the agent folder it came from,
+    scope: "global" or "project", action: "import", "link", "ok", "skip" or
+    "conflict" on a real run and "would-import" or "would-link" on a dry run,
+    conflict: true when the library copy differs and was left untouched,
+    reason: null, or a short cause of the outcome, or the backup folder
+    holding the original.
+  add [--dry-run] --json: one object
+    {source, kind, found: [{name, path, action}], cloned}.
+    source: the resolved local folder path or the git URL as given,
+    kind: "folder" or "git", found: one row per skill folder with its source
+    path and action "add", "would-add" or "skip", cloned: true when a git
+    source was cloned into a temp dir instead of read from a local folder.
 """
 import argparse
 import json
@@ -1216,17 +1232,21 @@ def _find_skills(root: Path) -> list[Path]:
     return found
 
 
-def add_source(home: Path, source: str, dry_run: bool = False) -> list[str]:
+def _add_run(home: Path, source: str, dry_run: bool = False) -> tuple[dict, list[str]]:
     """Copy skills from a git URL or a local folder into the library.
 
     Nothing is linked here: the skill lands in the library and the list shows it as
     off until it is attached. A name that already exists in the library is skipped.
+    Returns the JSON shape and the human lines.
     """
     lib = library_root(home)
-    done: list[str] = []
+    found: list[dict] = []
+    lines: list[str] = []
+    kind = "git" if (source.startswith(("http://", "https://", "git@", "ssh://"))
+                    or source.endswith(".git")) else "folder"
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        if source.startswith(("http://", "https://", "git@", "ssh://")) or source.endswith(".git"):
+        if kind == "git":
             root = _git_source(source, tmp_dir)
             label = source
         else:
@@ -1234,25 +1254,35 @@ def add_source(home: Path, source: str, dry_run: bool = False) -> list[str]:
             label = str(root)
             if not root.is_dir():
                 raise SystemExit(f"no such folder: {root}")
+        res = {"source": label, "kind": kind, "found": found, "cloned": kind == "git"}
         skills = _find_skills(root)
         if not skills:
-            return [f"no SKILL.md found in {label}"]
+            return res, [f"no SKILL.md found in {label}"]
         for src in skills:
             name = src.name
             if not SAFE_NAME_RE.match(name):
-                done.append(f"skip {name}: unsafe name")
+                found.append({"name": name, "path": str(src), "action": "skip"})
+                lines.append(f"skip {name}: unsafe name")
                 continue
             dest = lib / name
             if dest.exists():
-                done.append(f"skip {name}: already in library")
+                found.append({"name": name, "path": str(src), "action": "skip"})
+                lines.append(f"skip {name}: already in library")
                 continue
             if dry_run:
-                done.append(f"would add {name} -> {dest}")
+                found.append({"name": name, "path": str(src), "action": "would-add"})
+                lines.append(f"would add {name} -> {dest}")
                 continue
             lib.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src, dest, symlinks=False)
-            done.append(f"added {name} -> {dest}")
-    return done
+            found.append({"name": name, "path": str(src), "action": "add"})
+            lines.append(f"added {name} -> {dest}")
+    return {"source": label, "kind": kind, "found": found, "cloned": kind == "git"}, lines
+
+
+def add_source(home: Path, source: str, dry_run: bool = False) -> list[str]:
+    """Human output for add: one line per skill folder, in the same order."""
+    return _add_run(home, source, dry_run)[1]
 
 # ---------------------------------------------------------------- import
 
@@ -1275,26 +1305,29 @@ def _backup_path(home: Path, stamp: str, index: int, name: str) -> Path:
     return import_backup_root(home) / stamp / f"{index:03d}-{name}"
 
 
-def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False) -> list[str]:
+def _import_run(home: Path, repo: Path | None = None,
+                dry_run: bool = False) -> tuple[list[dict], list[str]]:
     """Adopt skills that already sit in agent folders but not in the library.
 
     A skill lives in one place (the library) and every agent folder points at it,
     so this moves the folder into the library, keeps a copy of the original under
     ~/.dsh/import-backup, then links the agent folder at the library entry.
     Nothing is deleted; a library skill with the same name but different content
-    is left alone and reported as a conflict.
+    is left alone and reported as a conflict. Returns the JSON items and the
+    human lines.
     """
     lib = library_root(home)
     if not lib.is_dir():
         lib.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    roots: list[tuple[Path, str]] = [(home, t) for t in global_targets(home)]
+    roots: list[tuple[Path, str, str]] = [(home, t, "global") for t in global_targets(home)]
     if repo:
-        roots += [(repo, t) for t in project_targets(repo, home)]
+        roots += [(repo, t, "project") for t in project_targets(repo, home)]
 
-    done: list[str] = []
+    items: list[dict] = []
+    lines: list[str] = []
     seen: set[str] = set()
-    for base, t in roots:
+    for base, t, scope in roots:
         d = base / t
         if not d.is_dir():
             continue
@@ -1303,41 +1336,51 @@ def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False)
                 continue
             name = p.name
             label = f"{p}"
+
+            def note(action: str, line: str, conflict: bool = False,
+                     reason: str | None = None) -> None:
+                items.append({"name": name, "dir": label, "scope": scope,
+                              "action": action, "conflict": conflict,
+                              "reason": reason})
+                lines.append(line)
+
             if not SAFE_NAME_RE.match(name):
-                done.append(f"skip {label}: unsafe name")
+                note("skip", f"skip {label}: unsafe name", reason="unsafe name")
                 continue
             if p.is_symlink():
                 if not p.exists():
-                    done.append(f"skip {label}: broken link")
+                    note("skip", f"skip {label}: broken link", reason="broken link")
                     continue
                 if _is_link_to(p, lib / name):
-                    done.append(f"ok {label}")
+                    note("ok", f"ok {label}", reason="already linked")
                     continue
                 if not (p.is_dir() and (p / "SKILL.md").is_file()):
-                    done.append(f"skip {label}: not a skill folder")
+                    note("skip", f"skip {label}: not a skill folder", reason="not a skill folder")
                     continue
             elif not (p.is_dir() and (p / "SKILL.md").is_file()):
-                done.append(f"skip {label}: no SKILL.md")
+                note("skip", f"skip {label}: no SKILL.md", reason="no SKILL.md")
                 continue
 
             dest = lib / name
             if dest.exists():
                 if _same_skill(p, dest):
                     if dry_run:
-                        done.append(f"would link {label}")
+                        note("would-link", f"would link {label}", reason="already in library")
                         continue
                     backup = _backup_path(home, stamp, len(seen), name)
                     backup.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(p), str(backup))
                     os.symlink(dest, p)
                     seen.add(name)
-                    done.append(f"linked {label} (already in library)")
+                    note("link", f"linked {label} (already in library)",
+                         reason=f"original in {backup}")
                 else:
-                    done.append(f"conflict {label}: library {name} differs, left untouched")
+                    note("conflict", f"conflict {label}: library {name} differs, left untouched",
+                         conflict=True, reason="library copy differs")
                 continue
 
             if dry_run:
-                done.append(f"would import {label} -> {dest}")
+                note("would-import", f"would import {label} -> {dest}")
                 continue
             shutil.copytree(p, dest, symlinks=False)
             backup = _backup_path(home, stamp, len(seen), name)
@@ -1345,8 +1388,14 @@ def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False)
             shutil.move(str(p), str(backup))
             os.symlink(dest, p)
             seen.add(name)
-            done.append(f"imported {name} -> {dest} (original in {backup})")
-    return done
+            note("import", f"imported {name} -> {dest} (original in {backup})",
+                 reason=f"original in {backup}")
+    return items, lines
+
+
+def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False) -> list[str]:
+    """Human output for import: one line per agent folder, in the same order."""
+    return _import_run(home, repo, dry_run)[1]
 
 
 # ---------------------------------------------------------------- mcp server
@@ -1641,18 +1690,14 @@ def main(argv=None) -> int:
     elif a.cmd == "tag":
         print("\n".join(set_tag(home, a.name, a.tag, a.action == "add")))
     elif a.cmd == "add":
-        res = add_source(home, a.source, dry_run=a.dry_run)
-        if a.json:
-            print(json.dumps(res, indent=2))
-        else:
-            print("\n".join(res) if res else "nothing to add")
+        res, lines = _add_run(home, a.source, dry_run=a.dry_run)
+        print(json.dumps(res, indent=2) if a.json else
+              ("\n".join(lines) if lines else "nothing to add"))
     elif a.cmd == "import":
-        res = import_existing(home, Path(a.repo).resolve() if a.repo else None,
-                             dry_run=a.dry_run)
-        if a.json:
-            print(json.dumps(res, indent=2))
-        else:
-            print("\n".join(res) if res else "nothing to import")
+        items, lines = _import_run(home, Path(a.repo).resolve() if a.repo else None,
+                                   dry_run=a.dry_run)
+        print(json.dumps(items, indent=2) if a.json else
+              ("\n".join(lines) if lines else "nothing to import"))
     elif a.cmd == "repair":
         if a.yes:
             print("\n".join(repair(home)))
