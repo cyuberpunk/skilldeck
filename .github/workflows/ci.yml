@@ -33,9 +33,10 @@ jobs:
           python-version: "3.12"
 
       - name: Set up Moon
-        uses: moonrepo/setup-toolchain@v1
+        uses: moonrepo/setup-toolchain@v0
         with:
-          auto-install: true
+          moon-version: "2.6.9"
+          auto-install: false
 
       - name: Tests through moon
         run: moon run :test
