@@ -104,7 +104,7 @@ ACCEPT: new view matches frame 1u76DQbTuT and bsXUJKe2Ay: filter chips row with 
 VERIFY: create a favourite and two tags on a temp home, reload, confirm counts and chips; remove one; pnpm check; screenshot both themes; make check-constraints.
 DEPS: P0-T03. FILES: src/views/favourites.ts, src/engine.ts, src/app.ts. SCOPE: M.
 
-### [ ] P2-T04 MCP slice
+### [x] P2-T04 MCP slice
 ACCEPT: matches Cotn2KZV9C and E3ltS6qyGu: toolbar, four tiles, connected and disabled groups with counts, server rows with transport, tools, schema, toggle; inspector with endpoint, schema, last used, first five tools, tests and remove; loading state while measuring; note from P1-T06 shown as an inline row, not a toast.
 VERIFY: toggle a server on a temp home; schema tile and enabled count update; the notice appears when the engine reports it; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T06. FILES: src/views/mcp.ts, src/engine.ts. SCOPE: M.

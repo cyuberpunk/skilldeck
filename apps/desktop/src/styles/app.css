@@ -129,6 +129,9 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .prow .pname { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow .pdesc { font: 400 var(--text-xs)/1 var(--font-ui); color: var(--color-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow .pcount, .prow .pmcp { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); text-align: right; }
+.notice { display: flex; align-items: center; gap: 8px; margin: 12px 24px 0; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-raised); font: 400 var(--text-xs)/1.4 var(--font-ui); color: var(--color-ink-dim); }
+.notice .dot { background: var(--color-accent); }
+.endpoint { font: 400 var(--text-xs)/1.4 var(--font-mono); color: var(--color-ink-dim); word-break: break-all; }
 .insp-list { display: flex; flex-direction: column; gap: 2px; }
 .insp-list .folder { height: 22px; }
 .insp-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

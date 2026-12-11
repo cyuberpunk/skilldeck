@@ -141,7 +141,7 @@ function wire(): void {
   root.querySelectorAll<HTMLElement>("[data-toggle-mcp]").forEach((toggle) => {
     toggle.addEventListener("click", (event) => {
       event.stopPropagation();
-      void mcp.toggleMcp(toggle.dataset.toggleMcp ?? "").then(render);
+      void mcp.toggle(toggle.dataset.toggleMcp ?? "").then(render);
     });
   });
   root.querySelector("[data-theme-toggle]")?.addEventListener("click", () => {
@@ -149,6 +149,10 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("measure-mcp")?.addEventListener("click", () => {
+    render();
+    void mcp.measure().then(render);
+  });
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
   });

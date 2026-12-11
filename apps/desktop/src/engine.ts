@@ -21,6 +21,16 @@ export type McpServer = {
   transport: string;
   tools: number | null;
   tokens: number | null;
+  endpoint: string | null;
+  toolNames: string[];
+  lastUsed: number | null;
+};
+
+export type McpToggle = {
+  name: string;
+  enabled: boolean;
+  changed: boolean;
+  note: string | null;
 };
 
 export type Agent = {
@@ -134,6 +144,14 @@ export async function loadSkills(): Promise<void> {
   const rows = JSON.parse(await engine(["scan", "--json"])) as Skill[];
   state.skills = rows;
   if (!state.selected.skills && rows.length > 0) state.selected.skills = sortedSkills()[0]?.name ?? "";
+}
+
+export async function toggleMcpServer(name: string, on: boolean): Promise<McpToggle> {
+  return JSON.parse(await engine(["mcp", on ? "on" : "off", name, "--json"])) as McpToggle;
+}
+
+export async function measureMcp(): Promise<void> {
+  await engine(["mcp", "measure"]);
 }
 
 export async function loadMcp(): Promise<void> {
