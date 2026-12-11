@@ -31,6 +31,8 @@ type Skill struct {
 	Source        string            `json:"source"`
 	Bytes         int               `json:"bytes"`
 	Whitelisted   bool              `json:"whitelisted"`
+	Favorite      bool              `json:"favorite"`
+	Tags          []string          `json:"tags"`
 	CatalogTokens int               `json:"catalogTokens,omitempty"`
 }
 
@@ -170,6 +172,8 @@ type model struct {
 	agents    AgentList
 	scope     string // "", "global", "project", "both", "off" */
 	agent     string // agent key or name; shows only the roots that agent reads
+	favorite  bool   // show only favorites
+	tagFilter string // show only skills carrying this tag
 	group     groupMode
 	overview  overviewMode
 	railW     int // 0 means default; ] and [ adjust it
@@ -420,6 +424,12 @@ func (m *model) visible() []Skill {
 	filtering := m.agent != ""
 	for _, s := range m.skills {
 		if filtering && (!known || !rootMatch(s, globalRoot, projectRoot)) {
+			continue
+		}
+		if m.favorite && !s.Favorite {
+			continue
+		}
+		if m.tagFilter != "" && !hasTag(s, m.tagFilter) {
 			continue
 		}
 		if m.scope == "" {
@@ -710,6 +720,16 @@ func (m model) projectRoots() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return rootTag(out[i]) < rootTag(out[j]) })
 	return out
+}
+
+// hasTag reports whether a skill carries a personal tag.
+func hasTag(s Skill, tag string) bool {
+	for _, t := range s.Tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // agentRoots resolves the selected agent filter into the two roots it reads.
@@ -1092,6 +1112,8 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			} else {
 				m.apply("white-skill:" + name)
 			}
+		case "*":
+			m.apply("favorite:" + name)
 		case "a":
 			m.apply("attach:" + name)
 		case "d":
@@ -1162,6 +1184,14 @@ func (m *model) apply(action string) {
 			}
 		}
 		out, err = run(m.engine, "global", arg, state)
+	case "favorite":
+		state := "on"
+		for _, s := range m.skills {
+			if s.Name == arg && s.Favorite {
+				state = "off"
+			}
+		}
+		out, err = run(m.engine, "favorite", arg, state)
 	case "attach":
 		out, err = run(m.engine, "attach", arg, m.repo)
 	case "detach":
@@ -1277,6 +1307,8 @@ func main() {
 	overviewFlag := overviewBudget
 	railFlag := 0
 	agentFlag := ""
+	favoriteFlag := false
+	tagFlag := ""
 	printView := ""
 	jsonOut := false
 	colorOut := false
@@ -1305,6 +1337,13 @@ func main() {
 		case "--scope":
 			if i+1 < len(args) {
 				scopeFlag = args[i+1]
+				i++
+			}
+		case "--favorite":
+			favoriteFlag = true
+		case "--tag":
+			if i+1 < len(args) {
+				tagFlag = args[i+1]
 				i++
 			}
 		case "--agent":
@@ -1386,6 +1425,8 @@ func main() {
 	m.overview = overviewFlag
 	m.railW = railFlag
 	m.agent = agentFlag
+	m.favorite = favoriteFlag
+	m.tagFilter = tagFlag
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {

@@ -41,6 +41,7 @@ jobs:
           python3 engine/test_mcp_toggle.py
           python3 engine/test_import.py
           python3 engine/test_add.py
+          python3 engine/test_favorites.py
 
       - name: Go vet
         run: go vet ./...

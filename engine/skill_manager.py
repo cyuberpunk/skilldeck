@@ -134,6 +134,8 @@ def load_state(home: Path) -> dict:
     st.setdefault("version", 1)
     st.setdefault("profiles", {"active": None, "perRepo": {}})
     st.setdefault("global", [])
+    st.setdefault("favorites", [])
+    st.setdefault("tags", {})
     st.setdefault("whitelist", {"skills": [], "mcp": []})
     st["whitelist"].setdefault("skills", [])
     st["whitelist"].setdefault("mcp", [])
@@ -217,7 +219,10 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
             rows[name]["archived"] = True
 
     lib_root = os.path.realpath(library_root(home))
-    whitelist = load_state(home)["whitelist"]["skills"]
+    st = load_state(home)
+    whitelist = st["whitelist"]["skills"]
+    favorites = set(st.get("favorites") or [])
+    tags = st.get("tags") or {}
     sources = skill_sources(home)
     out = []
     for name in sorted(rows):
@@ -250,6 +255,8 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
         r["source"] = source
         r["owner"] = label
         r["whitelisted"] = name in whitelist
+        r["favorite"] = name in favorites
+        r["tags"] = sorted(tags.get(name) or [])
         owned_link = False
         # realpath both sides: on macOS /var resolves to /private/var, so a raw
         # string prefix comparison would miss a link that is still ours.
@@ -862,6 +869,45 @@ def tui(home: Path, repo: Path, profile: str | None) -> None:
 
 
 
+# ---------------------------------------------------------------- favorites
+
+TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def set_favorite(home: Path, name: str, on: bool) -> list[str]:
+    """Mark a skill as favorite. Favorites survive restarts; they change no links."""
+    validate_name(name, "skill")
+    st = load_state(home)
+    favorites = set(st.get("favorites") or [])
+    if on:
+        favorites.add(name)
+    else:
+        favorites.discard(name)
+    st["favorites"] = sorted(favorites)
+    save_state(home, st)
+    return [f"favorite {name}: {'on' if on else 'off'}"]
+
+
+def set_tag(home: Path, name: str, tag: str, on: bool) -> list[str]:
+    """Add or remove one personal tag on a skill. Tags are local, nothing else reads them."""
+    validate_name(name, "skill")
+    if not TAG_RE.match(tag):
+        raise SystemExit(f"refuse: bad tag {tag!r}; use lowercase letters, digits and dashes")
+    st = load_state(home)
+    tags = st.get("tags") or {}
+    current = set(tags.get(name) or [])
+    if on:
+        current.add(tag)
+    else:
+        current.discard(tag)
+    if current:
+        tags[name] = sorted(current)
+    else:
+        tags.pop(name, None)
+    st["tags"] = tags
+    save_state(home, st)
+    return [f"tag {tag} on {name}: {'added' if on else 'removed'}"]
+
 # ---------------------------------------------------------------- add
 
 def _git_source(source: str, workdir: Path) -> Path:
@@ -1042,6 +1088,8 @@ def main(argv=None) -> int:
     sc.add_argument("--json", action="store_true")
     sc.add_argument("--managed", action="store_true")
     sc.add_argument("--repo", default=None, help="also report project links in this repo")
+    sc.add_argument("--favorite", action="store_true")
+    sc.add_argument("--tag", default=None)
     sc.add_argument("--scope", default=None,
                     choices=["global", "project", "both", "off", "pool", "archived", "broken", "orphan"])
     for c in ("attach", "detach"):
@@ -1056,6 +1104,15 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
+
+    fv = sub.add_parser("favorite")
+    fv.add_argument("name")
+    fv.add_argument("state", choices=["on", "off"])
+
+    tg = sub.add_parser("tag")
+    tg.add_argument("action", choices=["add", "remove"])
+    tg.add_argument("name")
+    tg.add_argument("tag")
 
     ad = sub.add_parser("add")
     ad.add_argument("source")
@@ -1115,6 +1172,10 @@ def main(argv=None) -> int:
         rows = scan(home, Path(a.repo).resolve() if a.repo else None)
         if a.managed:
             rows = [r for r in rows if r["managed"]]
+        if a.favorite:
+            rows = [r for r in rows if r.get("favorite")]
+        if a.tag:
+            rows = [r for r in rows if a.tag in (r.get("tags") or [])]
         if a.scope:
             rows = [r for r in rows if r["scope"] == a.scope]
         if a.json:
@@ -1136,6 +1197,10 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "favorite":
+        print("\n".join(set_favorite(home, a.name, a.state == "on")))
+    elif a.cmd == "tag":
+        print("\n".join(set_tag(home, a.name, a.tag, a.action == "add")))
     elif a.cmd == "add":
         res = add_source(home, a.source, dry_run=a.dry_run)
         if a.json:

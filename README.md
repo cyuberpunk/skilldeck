@@ -381,6 +381,10 @@ python3 "$ENGINE" mcp measure
 python3 "$ENGINE" mcp off DoopDesign
 python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
 python3 "$ENGINE" add ~/Downloads/my-skills   # copy a folder into the library
+python3 "$ENGINE" favorite ui-taste on       # star a skill, no links change
+python3 "$ENGINE" tag add ui-taste review   # personal tag, local only
+python3 "$ENGINE" scan --favorite           # only starred
+python3 "$ENGINE" scan --tag review         # only tagged review
 python3 "$ENGINE" add https://github.com/owner/skills   # shallow clone, copy skills
 python3 "$ENGINE" import --dry-run            # what would be adopted
 python3 "$ENGINE" import                      # adopt, link back, keep a backup
