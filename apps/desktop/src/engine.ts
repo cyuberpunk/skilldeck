@@ -9,6 +9,7 @@ export type Skill = {
   global: string[];
   project: string[];
   owner: string;
+  owners: string[];
   favorite: boolean;
   tags: string[];
   bytes: number;
@@ -140,7 +141,11 @@ export async function loadProfiles(): Promise<void> {
 
 export function sortedSkills(): Skill[] {
   const q = state.query.toLowerCase();
+  const hit = (s: Skill): boolean =>
+    s.name.toLowerCase().includes(q) ||
+    s.owner.toLowerCase().includes(q) ||
+    s.tags.some((tag) => tag.includes(q));
   return [...state.skills]
-    .filter((s) => (q ? s.name.toLowerCase().includes(q) : true))
+    .filter((s) => (q ? hit(s) : true))
     .sort((a, b) => ((scopeRank[a.scope] ?? 9) - (scopeRank[b.scope] ?? 9)) || a.name.localeCompare(b.name));
 }

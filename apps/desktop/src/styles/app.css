@@ -80,7 +80,8 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .group:first-child { padding-top: 0; }
 .section { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 36px; padding: 0 10px; }
 .section .path { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
-.section .path .agents { color: var(--color-accent); }
+.section .path .agents { color: var(--color-accent); margin-left: 6px; }
+.list-tail { padding: 14px 0 6px; text-align: center; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
 .section .meta { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
 .row { position: relative; display: grid; grid-template-columns: 18px 1fr 84px 52px; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
 .row:hover { background: var(--color-raised); }

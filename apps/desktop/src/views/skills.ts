@@ -1,5 +1,5 @@
 import type { Skill } from "../engine";
-import { engine, loadSkills, scopeMark, sortedSkills, state } from "../engine";
+import { engine, loadSkills, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
@@ -10,6 +10,23 @@ export async function load(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- skills
+
+const ROW_LIMIT = 60;
+
+function groupHeader(key: string, items: Skill[]): string {
+  if (key === "") return "";
+  const roots = new Map<string, number>();
+  const agents = new Set<string>();
+  for (const skill of items) {
+    for (const root of [...skill.global, ...skill.project]) roots.set(root, (roots.get(root) ?? 0) + 1);
+    for (const owner of skill.owners ?? []) if (!owner.includes("/")) agents.add(owner);
+  }
+  // The root most of the group sits in names the section; the rest is the meta line.
+  const root = [...roots.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? key;
+  const total = items.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
+  const names = [...agents].sort().map(esc).join(", ");
+  return `<div class="section"><span class="path">${esc(root)}${names ? ` <span class="agents">${names}</span>` : ""}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
+}
 
 function segButton(group: string, label: string): string {
   return `<button data-group="${group}" data-on="${state.group === group}">${label}</button>`;
@@ -34,21 +51,21 @@ export function render(): string {
   const list = rows.length === 0
     ? `<div class="empty">No skills yet. Run skilldeck import in a terminal, then press r.</div>`
     : [...groups.entries()].map(([scope, items]) => {
-        const total = items.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
-        const head = scope === ""
-          ? ""
-          : `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
-        const body = items.map((s) => {
+        const head = groupHeader(scope, items);
+        const body = items.slice(0, ROW_LIMIT).map((s) => {
           const mark = s.scope === "both" ? "both" : folders(s) === 1 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
+          const glyph = mark === "both" ? "●" : mark === "link" ? "↪" : "";
           return tableRow("row", [
-            `<span class="mark ${mark}">${s.favorite ? '<span class="star">★</span>' : scopeMark[s.scope] ?? ""}</span>`,
+            `<span class="mark ${mark}">${s.favorite ? '<span class="star">★</span>' : glyph}</span>`,
             `<span class="name">${esc(s.name)}</span>`,
             `<span class="where">${folders(s)} folder${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
           ], attrs);
         }).join("");
-        return `<div class="group">${head}${body}</div>`;
+        const rest = items.length - ROW_LIMIT;
+        const tail = rest > 0 ? `<p class="list-tail">${rest} more skills in this group</p>` : "";
+        return `<div class="group">${head}${body}${tail}</div>`;
       }).join("");
 
   const insp = selected ? `
@@ -71,7 +88,7 @@ export function render(): string {
     <button class="pill" id="favorite" style="justify-content:center">${selected.favorite ? "Remove favorite" : "Mark favorite"}</button>`
     : `<p class="hint">Select a skill to inspect it.</p>`;
 
-  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags, agents" value="${esc(state.query)}"><kbd>/</kbd></label><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>
+  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags, owners" value="${esc(state.query)}"><kbd>/</kbd></label><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>
     <div class="stats">
       <div class="stat"><span class="label">catalog cost</span><span class="value">${human(catalog)}</span><span class="hint">tokens per session start</span></div>
       <div class="stat"><span class="label">mcp schemas</span><span class="value">${human(mcpTokens)}</span><span class="hint">${mcpOn} of ${state.mcp.length} servers on</span></div>
