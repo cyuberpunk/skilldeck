@@ -127,7 +127,100 @@ def run_roots():
         assert library.is_file()
 
 
+def run_root_scopes():
+    """--root works for a global target in the home and a project target in the repo."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = (Path(tmp) / "home").resolve()
+        repo = (Path(tmp) / "repo").resolve()
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "alpha")
+        library = home / sm.LIBRARY / "alpha" / "SKILL.md"
+        global_roots = sm.global_targets(home)
+        project_roots = sm.project_targets(repo, home)
+        assert global_roots == [".dsh/skills", ".agents/skills"], global_roots
+        assert project_roots == [".agents/skills", ".claude/skills"], project_roots
+
+        # a global target links under the home and reports its scope
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".dsh/skills", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body == {"name": "alpha", "root": ".dsh/skills", "scope": "global",
+                        "actions": [f"linked {home / '.dsh/skills/alpha'}"]}, body
+        assert (home / ".dsh/skills/alpha").is_symlink()
+        assert not (repo / ".dsh/skills/alpha").exists()
+
+        # the second global write is idempotent, like the project path
+        again = engine(home, "attach", "alpha", str(repo), "--root", ".dsh/skills", "--json")
+        assert json.loads(again.stdout)["actions"] == [
+            f"ok {home / '.dsh/skills/alpha'}"], again.stdout
+
+        # a project target keeps today's repo behaviour and reports its scope
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".claude/skills", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["scope"] == "project", body
+        assert body["actions"] == [f"linked {repo / '.claude/skills/alpha'}"], body
+        assert (repo / ".claude/skills/alpha").is_symlink()
+
+        # detach on the global root removes the home link only
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".dsh/skills", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["scope"] == "global", body
+        assert body["actions"] == [f"removed {home / '.dsh/skills/alpha'}"], body
+        assert not (home / ".dsh/skills/alpha").exists()
+        assert (repo / ".claude/skills/alpha").is_symlink(), "detach must leave the project link"
+        assert library.is_file(), "detach must not touch the library copy"
+
+        # a root in both sets resolves to global: the home folder, not the repo
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".agents/skills", "--json")
+        body = json.loads(res.stdout)
+        assert body["scope"] == "global", body
+        assert (home / ".agents/skills/alpha").is_symlink()
+        assert not (repo / ".agents/skills/alpha").exists()
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".agents/skills", "--json")
+        assert not (home / ".agents/skills/alpha").exists()
+
+        # no flag stays as it was: every project root, root and scope null
+        res = engine(home, "attach", "alpha", str(repo), "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["root"] is None and body["scope"] is None, body
+        assert body["actions"] == [f"linked {repo / '.agents/skills/alpha'}",
+                                   f"ok {repo / '.claude/skills/alpha'}"], body
+
+        # an unknown root names both sets and says which is which
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".nope/skills", "--json")
+        assert res.returncode != 0
+        msg = res.stderr + res.stdout
+        assert "unknown root: .nope/skills" in msg, msg
+        assert "global roots: " + ", ".join(global_roots) in msg, msg
+        assert "project roots: " + ", ".join(project_roots) in msg, msg
+        assert not (home / ".nope").exists() and not (repo / ".nope").exists()
+
+        # a real folder in a global root is refused, never replaced
+        real = home / ".dsh/skills/alpha"
+        real.mkdir(parents=True)
+        (real / "SKILL.md").write_text("keep\n")
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".dsh/skills", "--json")
+        assert res.returncode != 0
+        assert "refuse: real file/dir exists" in (res.stderr + res.stdout)
+        assert real.is_dir() and not real.is_symlink()
+        assert (real / "SKILL.md").read_text() == "keep\n"
+
+        # the whitelist rule of the global command also holds for detach --root
+        assert engine(home, "attach", "alpha", str(repo), "--root", ".agents/skills").returncode == 0
+        st = sm.load_state(home)
+        st["whitelist"]["skills"] = ["alpha"]
+        sm.save_state(home, st)
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".agents/skills", "--json")
+        assert res.returncode != 0
+        assert "whitelisted" in (res.stderr + res.stdout)
+        assert (home / ".agents/skills/alpha").is_symlink(), "a refused detach leaves the link"
+
+
 if __name__ == "__main__":
     run_targets()
     run_roots()
+    run_root_scopes()
     print("ok: all target tests passed")

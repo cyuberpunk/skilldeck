@@ -103,6 +103,11 @@ ACCEPT: profiles --json keeps name, description, global, project, mcp and adds u
 VERIFY: test_profiles_write.py covers updatedAt, the distinct count and the empty profile; make test; make check-constraints.
 DEPS: P1-T02. FILES: skill_manager.py, test_profiles_write.py. SCOPE: XS.
 
+### [x] P1-T11 Attach and detach for global roots
+ACCEPT: --root resolves against global and project targets; a global root links under the home through the same helpers the global command uses, a project root keeps the repo behaviour; JSON adds scope; unknown roots name both sets; .agents/skills resolves global by a documented rule.
+VERIFY: test_targets.py covers both scopes, the overlap rule, real dir refusal, whitelist block and the unchanged no flag path; make test; make check-constraints.
+DEPS: P1-T09. FILES: skill_manager.py, test_targets.py. SCOPE: S.
+
 ## Checkpoint P1 (human review)
 - [ ] Fifteen engine suites green, no skipped tests
 - [ ] Every JSON shape the desktop consumes has a test

@@ -11,9 +11,11 @@ JSON shapes (stable; the desktop parses these):
     bodyBytes is the total size of every regular file inside the skill folder,
     symlinks and files resolving outside it skipped, 0 when the folder cannot
     be read.
-  attach|detach --json: one object {name, root, actions}. root is the relative
-    agent root that was changed, or null when every root of the scope was
-    visited; actions are the same lines the text output prints.
+  attach|detach --json: one object {name, root, scope, actions}. root is the
+    relative agent root that was changed, or null when every root of the scope
+    was visited; scope is "global" when that root lives under the home and
+    "project" when it lives in the repo, null on the all-root path; actions are
+    the same lines the text output prints.
   import [--dry-run] --json: array with one object per agent folder, always
     {name, dir, scope, action, conflict, reason}.
     name: skill folder name, dir: the agent folder it came from,
@@ -563,14 +565,59 @@ DEFAULT_PROJECT_TARGETS = [".agents/skills", ".claude/skills"]
 
 
 
-def _root_only(root: str, known: list[str]) -> list[str]:
-    """One known agent root named on the command line, or an error naming them all."""
+def _refuse_whitelisted(home: Path, name: str) -> None:
+    if name in load_state(home)["whitelist"]["skills"]:
+        raise SystemExit(f"refuse: {name} is whitelisted; remove it from the whitelist first")
+
+
+def _root_scope(home: Path, repo: Path, root: str) -> tuple[str, str]:
+    """Scope and cleaned path for one named --root.
+
+    The union is every global target this home writes plus every project target
+    this repo writes. A root in both sets resolves to global: that is the
+    user-level folder, and its project twin is still reachable without a root.
+    """
     clean = _clean_root(root)
     if clean is None:
         raise SystemExit(f"invalid root: {root}")
-    if clean not in known:
-        raise SystemExit(f"unknown root: {clean}; known roots: {', '.join(known)}")
-    return [clean]
+    globals_ = global_targets(home)
+    if clean in globals_:
+        return clean, "global"
+    projects = project_targets(repo, home)
+    if clean in projects:
+        return clean, "project"
+    raise SystemExit(
+        f"unknown root: {clean}; global roots: {', '.join(globals_)}; "
+        f"project roots: {', '.join(projects)}")
+
+
+def _ensure_link(dst: Path, src: Path, tolerate_real: bool = False) -> str:
+    """Point dst at src and return the action word.
+
+    Shared by `global on` and `attach` so a real folder is refused the same way
+    and an existing correct link is an ok, not a relink.
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink():
+        if _is_link_to(dst, src):
+            return "ok"
+        dst.unlink()
+    elif dst.exists():
+        if tolerate_real:
+            return "skip real dir"
+        raise SystemExit(f"refuse: real file/dir exists at {dst}")
+    os.symlink(src, dst)
+    return "linked"
+
+
+def _remove_link(dst: Path) -> str:
+    """Remove a symlink, leave a real file or folder in place."""
+    if dst.is_symlink():
+        dst.unlink()
+        return "removed"
+    if dst.exists():
+        return "skip real dir"
+    return ""
 
 
 def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False,
@@ -579,24 +626,17 @@ def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False,
     src = library_root(home) / name
     if not src.is_dir():
         raise SystemExit(f"not in library: {src}")
-    done = []
     known = project_targets(repo, home)
-    for t in (_root_only(root, known) if root is not None else known):
-        dst_dir = repo / t
-        dst_dir.mkdir(parents=True, exist_ok=True)
-        dst = dst_dir / name
-        if dst.is_symlink():
-            if _is_link_to(dst, src):
-                done.append(f"ok {dst}")
-                continue
-            dst.unlink()
-        elif dst.exists():
-            if tolerate_real:
-                done.append(f"skip real dir {dst}")
-                continue
-            raise SystemExit(f"refuse: real file/dir exists at {dst}")
-        os.symlink(src, dst)
-        done.append(f"linked {dst}")
+    if root is not None:
+        clean, scope = _root_scope(home, repo, root)
+        if scope == "global":
+            dst = home / clean / name
+            return [f"{_ensure_link(dst, src, tolerate_real)} {dst}"]
+        known = [clean]
+    done = []
+    for t in known:
+        dst = repo / t / name
+        done.append(f"{_ensure_link(dst, src, tolerate_real)} {dst}")
     return done
 
 
@@ -604,10 +644,19 @@ def detach(home: Path, name: str, repo: Path, root: str | None = None) -> list[s
     validate_name(name, "skill")
     src = library_root(home) / name
     done = []
-    # Without a root this keeps the old target list exactly; a named root is
-    # checked against the roots this home and repo actually resolve to.
-    known = project_targets(repo, home) if root is not None else project_targets(repo)
-    for t in (_root_only(root, known) if root is not None else known):
+    # Without a root this keeps the old target list exactly; a named root may be
+    # a global target in the home or a project target in this repo.
+    if root is not None:
+        clean, scope = _root_scope(home, repo, root)
+        if scope == "global":
+            _refuse_whitelisted(home, name)
+            dst = home / clean / name
+            action = _remove_link(dst)
+            return [f"{action} {dst}"] if action else []
+        known = [clean]
+    else:
+        known = project_targets(repo)
+    for t in known:
         dst = repo / t / name
         if dst.is_symlink() and (_is_link_to(dst, src) or not dst.exists()):
             dst.unlink()
@@ -620,29 +669,22 @@ def detach(home: Path, name: str, repo: Path, root: str | None = None) -> list[s
 def set_global(home: Path, name: str, on: bool, tolerate_real: bool = False) -> list[str]:
     validate_name(name, "skill")
     src = library_root(home) / name
-    if not on and name in load_state(home)["whitelist"]["skills"]:
-        raise SystemExit(f"refuse: {name} is whitelisted; remove it from the whitelist first")
+    if not on:
+        _refuse_whitelisted(home, name)
     done = []
     for t in global_targets(home):
         dst = home / t / name
         if on:
             if not src.is_dir():
                 raise SystemExit(f"not in library: {src}")
-            (home / t).mkdir(parents=True, exist_ok=True)
-            if dst.is_symlink():
-                dst.unlink()
-            elif dst.exists():
-                if tolerate_real:
-                    done.append(f"skip real dir {dst}")
-                    continue
-                raise SystemExit(f"refuse: real file/dir exists at {dst}")
-            os.symlink(src, dst)
-            done.append(f"global on {dst}")
+            action = _ensure_link(dst, src, tolerate_real)
+            done.append(f"{action} {dst}" if action == "skip real dir"
+                        else f"global on {dst}")
         else:
-            if dst.is_symlink():
-                dst.unlink()
+            action = _remove_link(dst)
+            if action == "removed":
                 done.append(f"global off {dst}")
-            elif dst.exists():
+            elif action == "skip real dir":
                 done.append(f"skip real dir {dst}")
     return done
 
@@ -1997,11 +2039,12 @@ def main(argv=None) -> int:
         fn = attach if a.cmd == "attach" else detach
         done = fn(home, a.name, repo, root=a.root)
         if a.json:
-            # root is null for the all-root mode, so the app can tell which
-            # change it asked for without parsing the action lines.
+            # root and scope are null for the all-root mode, so the app can tell
+            # which change it asked for without parsing the action lines.
             root = _clean_root(a.root) if a.root is not None else None
-            print(json.dumps({"name": a.name, "root": root, "actions": done},
-                             indent=2))
+            scope = _root_scope(home, repo, a.root)[1] if root is not None else None
+            print(json.dumps({"name": a.name, "root": root, "scope": scope,
+                              "actions": done}, indent=2))
         else:
             print("\n".join(done))
     elif a.cmd == "global":
