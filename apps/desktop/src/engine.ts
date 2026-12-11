@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "skills" | "favourites" | "mcp" | "agents" | "versions" | "usage";
+export type View = "skills" | "favourites" | "profiles" | "mcp" | "agents" | "versions" | "usage";
 
 export type Skill = {
   name: string;
@@ -101,6 +101,7 @@ export type State = {
   usage: UsageData | null;
   profiles: Profile[];
   activeProfile: string;
+  notice: string;
   selected: Record<View, string>;
 };
 
@@ -117,7 +118,8 @@ export const state: State = {
   usage: null,
   profiles: [],
   activeProfile: "",
-  selected: { skills: "", favourites: "", mcp: "", agents: "", versions: "", usage: "" },
+  notice: "",
+  selected: { skills: "", favourites: "", profiles: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
 export const root = document.getElementById("app")!;
@@ -163,6 +165,22 @@ export async function versionPin(name: string, dryRun = false): Promise<VersionP
   const args = ["versions", "pin", name, "--json"];
   if (dryRun) args.splice(3, 0, "--dry-run");
   return JSON.parse(await engine(args)) as VersionPin;
+}
+
+export type ProfileApply = {
+  profile: string;
+  repo: string | null;
+  active: string | null;
+  actions: string[];
+  warning: string | null;
+};
+
+export async function applyProfile(name: string): Promise<ProfileApply> {
+  return JSON.parse(await engine(["profile", "apply", name, "--json"])) as ProfileApply;
+}
+
+export async function duplicateProfile(name: string, newName: string): Promise<void> {
+  await engine(["profile", "duplicate", name, newName, "--json"]);
 }
 
 export async function loadProfiles(): Promise<void> {

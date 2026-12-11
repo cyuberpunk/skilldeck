@@ -5,6 +5,7 @@ import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
 import * as mcp from "./views/mcp";
+import * as profiles from "./views/profiles";
 import * as skills from "./views/skills";
 import * as usage from "./views/usage";
 import * as versions from "./views/versions";
@@ -12,6 +13,7 @@ import * as versions from "./views/versions";
 const routes = {
   skills: { load: skills.load, render: skills.render },
   favourites: { load: favourites.load, render: favourites.render },
+  profiles: { load: profiles.load, render: profiles.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -53,7 +55,7 @@ function legend(counts: Record<string, number>): string {
 
 function statusBar(): string {
   const hint = state.view === "skills" ? "<span><kbd>f</kbd>favorite</span><span><kbd>/</kbd>search</span>" : "";
-  return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : "engine connected"}</span></footer>`;
+  return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : state.notice ? esc(state.notice) : "engine connected"}</span></footer>`;
 }
 
 // ---------------------------------------------------------------- shell
@@ -88,6 +90,7 @@ function render(): void {
         <p class="rail-label">views</p>
         ${nav("skills", "Skills", `${on}/${state.skills.length}`)}
         ${nav("favourites", "Favourites", String(state.skills.filter((s) => s.favorite).length))}
+        ${nav("profiles", "Profiles", String(state.profiles.length))}
         ${nav("mcp", "MCP", `${mcpOn}/${state.mcp.length}`)}
         ${nav("agents", "Agents", String(state.agents.length))}
         ${nav("versions", "Versions", String(state.versions ? Object.keys(state.versions.items).length : 0))}
@@ -165,6 +168,16 @@ function wire(): void {
     const name = (document.getElementById("favourite-toggle") as HTMLElement).dataset.name ?? "";
     void favourites.toggleFavorite(name).then(render);
   });
+  document.getElementById("apply-profile")?.addEventListener("click", () => {
+    const name = (document.getElementById("apply-profile") as HTMLElement).dataset.name ?? "";
+    void profiles.apply(name).then(render);
+  });
+  document.getElementById("duplicate-profile")?.addEventListener("click", () => {
+    const name = (document.getElementById("duplicate-profile") as HTMLElement).dataset.name ?? "";
+    // A copy is one click; the name carries a suffix the engine validates.
+    void profiles.duplicate(name, `${name}-copy`).then(render);
+  });
+
   document.getElementById("preview-update")?.addEventListener("click", () => {
     const name = (document.getElementById("preview-update") as HTMLElement).dataset.name ?? "";
     void versions.previewUpdate(name).then(render);

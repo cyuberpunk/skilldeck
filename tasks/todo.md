@@ -124,7 +124,7 @@ ACCEPT: matches gkTzL9zgRZ and 0hk_k9KjAW with no currency: four tiles (calls, t
 VERIFY: export writes a CSV to a chosen path or reports the path written; make check-constraints currency rule stays green; screenshots; pnpm check.
 DEPS: P0-T03. FILES: src/views/usage.ts, src/engine.ts, src-tauri/src/lib.rs. SCOPE: M.
 
-### [ ] P2-T08 Profiles list slice
+### [x] P2-T08 Profiles list slice
 ACCEPT: matches mcAakdanqx and 80U8S0CwL7: four tiles, applied and saved groups, profile rows with description and counts, inspector with includes and MCP, Apply to project and Duplicate actions wired to P1-T02.
 VERIFY: apply a profile to a temp home repo, confirm state perRepo changed and Skills reload reflects it; duplicate writes a new profile file; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T02. FILES: src/views/profiles.ts, src/engine.ts, src/app.ts. SCOPE: M.
