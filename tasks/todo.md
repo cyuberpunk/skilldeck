@@ -119,7 +119,7 @@ ACCEPT: matches 0mwiHPawOZ and uUCuMkG-AV: four tiles, groups updates, up to dat
 VERIFY: pin and unpin a skill on a temp home; update dry run shows files; no network call in the default test path; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T03. FILES: src/views/versions.ts, src/engine.ts. SCOPE: M.
 
-### [ ] P2-T07 Usage slice, token only
+### [x] P2-T07 Usage slice, token only
 ACCEPT: matches gkTzL9zgRZ and 0hk_k9KjAW with no currency: four tiles (calls, tokens, sessions, cache hit), table agent, when, calls, tokens, groups by day, inspector with tokens in and out, cache hit, tokens per call, top skills, Open transcript and Export CSV actions. No dollar string anywhere.
 VERIFY: export writes a CSV to a chosen path or reports the path written; make check-constraints currency rule stays green; screenshots; pnpm check.
 DEPS: P0-T03. FILES: src/views/usage.ts, src/engine.ts, src-tauri/src/lib.rs. SCOPE: M.

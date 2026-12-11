@@ -83,9 +83,34 @@ export type VersionPin = {
   recorded: boolean;
 };
 
+export type UsageTotals = {
+  sessions: number;
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+  cacheHits: number;
+  cacheRead: number;
+};
+
+export type UsageSession = {
+  id: string;
+  when: number;
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+  cacheHit: number | null;
+  transcript: string;
+};
+
+export type UsageDay = { date: string; calls: number; tokens: number };
+
 export type UsageData = {
   window: string;
   counts: Record<string, number>;
+  totals: UsageTotals;
+  days: UsageDay[];
+  sessions: UsageSession[];
+  topSkills: Array<{ name: string; calls: number }>;
 };
 
 export type Profile = {
@@ -158,6 +183,10 @@ export async function openPath(path: string): Promise<void> {
 
 export async function copyPath(text: string): Promise<void> {
   await invoke("copy_path", { text });
+}
+
+export async function saveText(name: string, text: string): Promise<string> {
+  return invoke<string>("save_text", { name, text });
 }
 
 export async function measureMcp(): Promise<void> {

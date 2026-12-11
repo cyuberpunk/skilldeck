@@ -91,10 +91,26 @@ fn copy_path(text: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Write an export next to the user's other downloads and return the path.
+/// The name is a plain file name: separators and parent steps are refused so
+/// the UI can never write outside the download folder.
+#[tauri::command]
+fn save_text(name: String, text: String) -> Result<String, String> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err(format!("bad export name: {name}"));
+    }
+    let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+    let dir = PathBuf::from(home).join("Downloads");
+    std::fs::create_dir_all(&dir).map_err(|err| format!("could not create {dir:?}: {err}"))?;
+    let target = dir.join(&name);
+    std::fs::write(&target, text).map_err(|err| format!("could not write {target:?}: {err}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine, open_path, copy_path])
+        .invoke_handler(tauri::generate_handler![engine, open_path, copy_path, save_text])
         .run(tauri::generate_context!())
         .expect("error while running skilldeck desktop");
 }
@@ -119,6 +135,14 @@ mod tests {
                 Ok(text) => assert!(!text.trim().is_empty(), "{args:?} returned empty"),
                 Err(err) => panic!("{args:?} failed: {err}"),
             }
+        }
+    }
+
+    #[test]
+    fn save_text_rejects_paths_that_escape_the_download_folder() {
+        for name in ["../etc/passwd", "a/b.csv", "", ".."] {
+            let err = super::save_text(name.to_string(), "x".to_string()).unwrap_err();
+            assert!(err.contains("bad export name"), "{name}: {err}");
         }
     }
 
