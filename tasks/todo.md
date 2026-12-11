@@ -179,7 +179,7 @@ ACCEPT: matches WOMhTWYpxx and xcImdqHRU4: context chip shows PROJECT repo or GL
 VERIFY: with twelve fake repos in a temp state, search filters, Global selects global scope and every view rescans, relaunch keeps the choice; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T04, P1-T01, P1-T05. FILES: src/views/repo-switcher.ts, src/app.ts, src/engine.ts, src-tauri/Cargo.toml, src-tauri/capabilities/default.json. SCOPE: M. DEPENDENCY: tauri-plugin-dialog, approved.
 
-### [ ] P3-T02 Import flow
+### [x] P3-T02 Import flow
 ACCEPT: matches CUOvz706qy and V5GbWiG4h9: candidate list with checkbox rows, conflict rows, dry run and run actions, backup path shown, per item outcome after run, refresh on success, conflicts left untouched. Uses import --json and import --dry-run --json from P1-T04.
 VERIFY: temp home with one candidate and one conflict; dry run writes nothing; run creates the library entry and the backup and turns the agent entry into a link; conflict untouched; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T04, P0-T03. FILES: src/views/import.ts, src/engine.ts, src/app.ts. SCOPE: M.

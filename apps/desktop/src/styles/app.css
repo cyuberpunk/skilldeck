@@ -132,6 +132,11 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .notice { display: flex; align-items: center; gap: 8px; margin: 12px 24px 0; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-raised); font: 400 var(--text-xs)/1.4 var(--font-ui); color: var(--color-ink-dim); }
 .notice .dot { background: var(--color-accent); }
 .endpoint { font: 400 var(--text-xs)/1.4 var(--font-mono); color: var(--color-ink-dim); word-break: break-all; }
+.import-head { display: grid; grid-template-columns: 28px 1fr 1fr 100px 1.2fr; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
+.row.import { display: grid; grid-template-columns: 28px 1fr 1fr 100px 1.2fr; align-items: center; gap: 10px; height: 36px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
+.row.import:hover { background: var(--color-raised); }
+.row.import .path, .row.import .meta { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.import input[type="checkbox"] { width: 18px; height: 18px; border-radius: 6px; accent-color: var(--color-accent); }
 .edit-form { display: flex; flex-direction: column; gap: 10px; padding: 16px 24px 0; }
 .edit-row { display: flex; align-items: center; gap: 12px; }
 .edit-label { width: 120px; flex: 0 0 120px; font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }

@@ -1675,7 +1675,8 @@ def _backup_path(home: Path, stamp: str, index: int, name: str) -> Path:
 
 
 def _import_run(home: Path, repo: Path | None = None,
-                dry_run: bool = False) -> tuple[list[dict], list[str]]:
+                dry_run: bool = False,
+                only: set[str] | None = None) -> tuple[list[dict], list[str]]:
     """Adopt skills that already sit in agent folders but not in the library.
 
     A skill lives in one place (the library) and every agent folder points at it,
@@ -1704,6 +1705,9 @@ def _import_run(home: Path, repo: Path | None = None,
             if p.name.startswith("."):
                 continue
             name = p.name
+            # The desktop can import a picked subset; no flag means every folder.
+            if only is not None and name not in only:
+                continue
             label = f"{p}"
 
             def note(action: str, line: str, conflict: bool = False,
@@ -1762,9 +1766,10 @@ def _import_run(home: Path, repo: Path | None = None,
     return items, lines
 
 
-def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False) -> list[str]:
+def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False,
+                    only: set[str] | None = None) -> list[str]:
     """Human output for import: one line per agent folder, in the same order."""
-    return _import_run(home, repo, dry_run)[1]
+    return _import_run(home, repo, dry_run, only)[1]
 
 
 # ---------------------------------------------------------------- mcp server
@@ -1959,6 +1964,8 @@ def main(argv=None) -> int:
 
     im = sub.add_parser("import")
     im.add_argument("--repo", default=None)
+    im.add_argument("--only", action="append", default=[], metavar="NAME",
+                    help="import only this skill folder; repeatable")
     im.add_argument("--dry-run", action="store_true", dest="dry_run")
     im.add_argument("--json", action="store_true", dest="json")
 
@@ -2091,8 +2098,9 @@ def main(argv=None) -> int:
         print(json.dumps(res, indent=2) if a.json else
               ("\n".join(lines) if lines else "nothing to add"))
     elif a.cmd == "import":
+        only = set(a.only) if a.only else None
         items, lines = _import_run(home, Path(a.repo).resolve() if a.repo else None,
-                                   dry_run=a.dry_run)
+                                   dry_run=a.dry_run, only=only)
         print(json.dumps(items, indent=2) if a.json else
               ("\n".join(lines) if lines else "nothing to import"))
     elif a.cmd == "repair":

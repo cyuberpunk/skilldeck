@@ -3,7 +3,7 @@ import { importItems, loadAgents, loadSkills, state } from "../engine";
 import { chip } from "../ui/chips";
 import { esc } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
-import { tableHead, tableRow } from "../ui/table";
+import { tableHead } from "../ui/table";
 
 // The dry run owns the list. A real run fills outcomes so the inspector can
 // report what the engine did even after the list refreshes.
@@ -56,8 +56,9 @@ export function selectedCount(): number {
 
 export async function run(): Promise<void> {
   if (selectedCount() === 0) return;
+  const names = [...new Set(items.filter((item) => canImport(item) && picked.has(keyOf(item))).map((item) => item.name))];
   try {
-    outcomes = await importItems(false);
+    outcomes = await importItems(false, ".", names);
     const adopted = outcomes.filter((item) => item.action === "import" || item.action === "link").length;
     const conflicts = outcomes.filter((item) => item.conflict).length;
     state.notice = adopted + " adopted, " + conflicts + " left as conflicts";
@@ -85,13 +86,15 @@ function rowOf(item: ImportItem): string {
     ? `<input type="checkbox" aria-label="import ${esc(item.name)}" data-import-check="${esc(item.name)}" data-import-dir="${esc(item.dir)}"${checked ? " checked" : ""}>`
     : "<span></span>";
   const note = item.conflict ? chip(esc(item.reason ?? "conflict"), "accent") : esc(item.reason ?? "");
-  return tableRow("row", [
+  // A div row, not a button: an input inside a button is invalid markup and the
+  // accessibility tree drops the checkbox, so the candidate cannot be picked.
+  return `<div class="row import" data-selected="${checked}">${[
     box,
     esc(item.name),
     `<span class="path">${esc(item.dir)}</span>`,
     `<span class="meta">${esc(item.action)}</span>`,
     note,
-  ], `data-selected="${checked}"`);
+  ].join("")}</div>`;
 }
 
 function groups(): string {
@@ -125,7 +128,7 @@ export function render(): string {
       <div class="stat"><span class="label">conflicts</span><span class="value">${conflicts}</span><span class="hint">name taken by different content</span></div>
     </div>`;
 
-  const list = `<div class="list">${tableHead("list-head", ["", "skill", "folder", "action", "note"])}<div class="rows">${groups()}</div></div>`;
+  const list = `<div class="list">${tableHead("import-head", ["", "skill", "folder", "action", "note"])}<div class="rows">${groups()}</div></div>`;
 
   const empty = `<div class="empty">Nothing is waiting to be imported. Run it from a repo that still has real skill folders.</div>`;
 

@@ -4,6 +4,7 @@ import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
+import * as importView from "./views/import";
 import * as mcp from "./views/mcp";
 import * as profileEdit from "./views/profile-edit";
 import * as profiles from "./views/profiles";
@@ -16,6 +17,7 @@ const routes = {
   favourites: { load: favourites.load, render: favourites.render },
   profiles: { load: profiles.load, render: profiles.render },
   "profile-edit": { load: profileEdit.load, render: profileEdit.render },
+  import: { load: importView.load, render: importView.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -161,6 +163,24 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("open-import")?.addEventListener("click", () => {
+    state.view = "import";
+    render();
+    void loadView("import");
+  });
+  document.getElementById("import-dry-run")?.addEventListener("click", () => {
+    void importView.load().then(render);
+  });
+  document.getElementById("import-run")?.addEventListener("click", () => {
+    void importView.run().then(render);
+  });
+  root.querySelectorAll<HTMLInputElement>("input[data-import-check]").forEach((box) => {
+    box.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("change", () => {
+      importView.toggle(box.dataset.importCheck ?? "", box.dataset.importDir ?? "");
+      render();
+    });
+  });
   document.getElementById("new-profile")?.addEventListener("click", () => {
     profileEdit.start();
     state.view = "profile-edit";

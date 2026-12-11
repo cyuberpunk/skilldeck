@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "mcp" | "agents" | "versions" | "usage";
+export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "mcp" | "agents" | "versions" | "usage";
 
 export type Skill = {
   name: string;
@@ -140,6 +140,8 @@ export type State = {
   usage: UsageData | null;
   profiles: Profile[];
   activeProfile: string;
+  repos: Repo[];
+  scope: Scope;
   profileDetail: boolean;
   notice: string;
   selected: Record<View, string>;
@@ -158,9 +160,11 @@ export const state: State = {
   usage: null,
   profiles: [],
   activeProfile: "",
+  repos: [],
+  scope: localStorage.getItem("skilldeck-scope") ?? "global",
   profileDetail: false,
   notice: "",
-  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", mcp: "", agents: "", versions: "", usage: "" },
+  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
 export const root = document.getElementById("app")!;
@@ -263,6 +267,32 @@ export async function saveProfile(input: ProfileInput): Promise<ProfileSave> {
   return JSON.parse(await engine(args)) as ProfileSave;
 }
 
+export type Repo = {
+  path: string;
+  name: string;
+  skills: number;
+  lastUsed: Record<string, number> | null;
+  active: boolean;
+};
+
+export type Scope = "global" | string;
+
+export async function loadRepos(): Promise<void> {
+  state.repos = JSON.parse(await engine(["repos", "--json"])) as Repo[];
+}
+
+// The chosen scope is either the literal "global" or a repo path. It is kept in
+// localStorage so a relaunch lands on the same repo.
+export function setScope(scope: Scope): void {
+  state.scope = scope;
+  localStorage.setItem("skilldeck-scope", scope);
+}
+
+export function scopeLabel(): string {
+  if (state.scope === "global") return "global";
+  return state.repos.find((r) => r.path === state.scope)?.name ?? "no repo";
+}
+
 export type ImportItem = {
   name: string;
   dir: string;
@@ -281,15 +311,18 @@ export type AddResult = {
   cloned: boolean;
 };
 
-export async function importItems(dryRun: boolean, repo = "."): Promise<ImportItem[]> {
-  const args = ["import", "--repo", repo, "--json"];
-  if (dryRun) args.splice(2, 0, "--dry-run");
+export async function importItems(dryRun: boolean, repo = ".", only?: string[]): Promise<ImportItem[]> {
+  const args = ["import", "--repo", repo];
+  if (dryRun) args.push("--dry-run");
+  for (const name of only ?? []) args.push("--only", name);
+  args.push("--json");
   return JSON.parse(await engine(args)) as ImportItem[];
 }
 
 export async function addSource(source: string, dryRun: boolean): Promise<AddResult> {
-  const args = ["add", source, "--json"];
-  if (dryRun) args.splice(2, 0, "--dry-run");
+  const args = ["add", source];
+  if (dryRun) args.push("--dry-run");
+  args.push("--json");
   return JSON.parse(await engine(args)) as AddResult;
 }
 

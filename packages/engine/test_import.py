@@ -204,6 +204,23 @@ def test_import_json_reports_skips():
         assert by_name["notes.txt"]["reason"] == "no SKILL.md", items
 
 
+def test_import_only_flag_limits_the_work():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        globals_dir = home / ".agents/skills"
+        write_skill(globals_dir, "keep-me")
+        write_skill(globals_dir, "leave-me")
+
+        picked = run_json(home, "import", "--only", "keep-me", "--dry-run", "--json")
+        assert {row["name"] for row in picked} == {"keep-me"}, picked
+
+        run_json(home, "import", "--only", "keep-me", "--json")
+        lib = home / sm.LIBRARY
+        assert (lib / "keep-me").is_dir(), sorted(p.name for p in lib.iterdir())
+        assert not (lib / "leave-me").exists(), "the unpicked folder must stay put"
+        assert not (globals_dir / "leave-me").is_symlink(), "the unpicked folder stays a real dir"
+
+
 if __name__ == "__main__":
     test_import_adopts_and_links()
     test_import_is_idempotent()
@@ -216,4 +233,5 @@ if __name__ == "__main__":
     test_import_json_run_shape()
     test_import_json_project_scope_and_idempotent()
     test_import_json_reports_skips()
+    test_import_only_flag_limits_the_work()
     print("ok: all import tests passed")
