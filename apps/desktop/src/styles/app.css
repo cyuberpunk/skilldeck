@@ -93,7 +93,6 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .status { height: 32px; flex: 0 0 32px; display: flex; align-items: center; gap: 18px; padding: 0 24px; border-top: 1px solid var(--color-line); background: var(--color-surface); font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
 .status kbd { font: 400 var(--text-label)/1 var(--font-mono); color: var(--color-ink-dim); border: 1px solid var(--color-line); border-radius: 4px; padding: 3px 5px; margin-right: 5px; }
 .empty { padding: 48px 24px; text-align: center; color: var(--color-ink-faint); font: 400 var(--text-sm)/1.5 var(--font-ui); }
-[data-theme="light"] body { background: #F4F5F7; }
 /* MCP */
 .mcp-head { display: grid; grid-template-columns: 1fr 96px 84px 72px 46px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
 .mcp-head span:nth-child(3), .mcp-head span:nth-child(4) { text-align: right; }

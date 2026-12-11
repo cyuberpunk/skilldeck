@@ -30,7 +30,10 @@ install: build
 	install -m 0600 $(ENGINE)/agent_registry.py $(ENGINE_DIR)/agent_registry.py
 	for f in $(ENGINE)/test_*.py; do install -m 0600 $$f $(ENGINE_DIR)/$$(basename $$f); done
 
+check-constraints:
+	sh scripts/check-constraints.sh
+
 clean:
 	rm -rf .gocache .gopath skilldeck
 
-.PHONY: build test install clean
+.PHONY: build test install clean check-constraints

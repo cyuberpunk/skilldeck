@@ -92,6 +92,10 @@ async function engine(args: string[]): Promise<string> {
   return invoke<string>("engine", { args });
 }
 
+function short(value: string | null | undefined): string {
+  return (value ?? "").slice(0, 7);
+}
+
 function esc(value: string | null | undefined): string {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -297,15 +301,15 @@ function versionsView(): string {
   const rows = [...items].sort((a, b) => (order[a[1].status] ?? 9) - (order[b[1].status] ?? 9) || a[0].localeCompare(b[0]));
   const body = rows.map(([name, item]) => `<button class="ver" data-select="versions" data-name="${esc(name)}" data-selected="${name === state.selected.versions}">` +
     `<span class="vname">${esc(name)}</span><span class="src">${esc(item.source ?? "local")}</span>` +
-    `<span class="change">${esc(item.pinned.slice(0, 7))} → ${esc(item.head.slice(0, 7))}</span>` +
+    `<span class="change">${esc(short(item.pinned))} → ${esc(short(item.head))}</span>` +
     `<span class="state" data-state="${esc(item.status)}">${esc(item.status)}</span></button>`).join("");
   const counts = data?.counts ?? {};
   const insp = selected ? `
     <p class="insp-label">inspector</p><h2>${esc(selected[0])}</h2>
     <div class="chips"><span class="chip accent">${esc(selected[1].status)}</span>${selected[1].source ? `<span class="chip">${esc(selected[1].source)}</span>` : ""}</div>
     <div class="hair"></div>
-    <div class="kv"><span class="k">local commit</span><span class="v">${esc(selected[1].pinned.slice(0, 7) || "—")}</span></div>
-    <div class="kv"><span class="k">upstream commit</span><span class="v">${esc(selected[1].head.slice(0, 7) || "—")}</span></div>
+    <div class="kv"><span class="k">local commit</span><span class="v">${esc(short(selected[1].pinned) || "—")}</span></div>
+    <div class="kv"><span class="k">upstream commit</span><span class="v">${esc(short(selected[1].head) || "—")}</span></div>
     <div class="kv"><span class="k">checked</span><span class="v">${data ? new Date(data.checkedAt * 1000).toLocaleString() : "—"}</span></div>
     ${selected[1].note ? `<p class="hint">${esc(selected[1].note)}</p>` : ""}`
     : `<p class="hint">Select a skill.</p>`;
@@ -349,6 +353,11 @@ function render(): void {
   const on = state.skills.filter((s) => s.loaded).length;
   const mcpOn = state.mcp.filter((m) => m.enabled).length;
   const views: Record<View, string> = { skills: skillsView(), mcp: mcpView(), agents: agentsView(), versions: versionsView(), usage: usageView() };
+  const viewHtml = views[state.view];
+  const cut = viewHtml.indexOf('<aside class="insp">');
+  const mainHtml = cut >= 0 ? viewHtml.slice(0, cut) : viewHtml;
+  const inspHtml = cut >= 0 ? viewHtml.slice(cut) : "";
+  try {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
       <div class="brand"><span class="brand-mark">sd</span><span class="brand-name">skilldeck</span></div>
@@ -364,11 +373,16 @@ function render(): void {
         ${nav("versions", "Versions", String(state.versions ? Object.keys(state.versions.items).length : 0))}
         ${nav("usage", "Usage", String(state.usage ? Object.values(state.usage.counts).reduce((a, b) => a + b, 0) : 0))}
       </div><div class="rail-foot">engine: python packages/engine</div></aside>
-      <section class="main">${views[state.view]}</section>
+      <section class="main">${mainHtml}</section>
+      ${inspHtml}
     </div>
     ${statusBar()}
   </div>`;
   wire();
+  } catch (err) {
+    state.error = String(err);
+    root.innerHTML = `<div class="empty">render failed: ${esc(state.error)}</div>`;
+  }
 }
 
 async function toggleFavorite(name: string): Promise<void> {

@@ -52,3 +52,24 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running skilldeck desktop");
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn engine_commands_return_json() {
+        for args in [
+            vec!["scan", "--json"],
+            vec!["mcp", "list", "--json"],
+            vec!["agents", "--json"],
+            vec!["versions", "--json"],
+            vec!["usage", "--json"],
+        ] {
+            let out = super::engine(args.iter().map(|a| a.to_string()).collect());
+            match out {
+                Ok(text) => assert!(!text.trim().is_empty(), "{args:?} returned empty"),
+                Err(err) => panic!("{args:?} failed: {err}"),
+            }
+        }
+    }
+}
+
