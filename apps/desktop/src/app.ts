@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { root, state } from "./engine";
+import { loadProfiles, root, scopeMark, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
@@ -35,6 +35,20 @@ function nav(view: View, label: string, count: string): string {
   return `<button class="nav" data-view="${view}" data-active="${state.view === view}"><span class="label">${label}</span><span class="count">${esc(count)}</span></button>`;
 }
 
+const LEGEND_TONES = ["both", "global", "project", "pool", "off", "broken", "orphan"];
+
+function scopeCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const skill of state.skills) counts[skill.scope] = (counts[skill.scope] ?? 0) + 1;
+  return counts;
+}
+
+function legend(counts: Record<string, number>): string {
+  return LEGEND_TONES.map((tone) =>
+    `<div class="legend"><span class="mark" data-tone="${tone}">${scopeMark[tone] ?? ""}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
+  ).join("");
+}
+
 function statusBar(): string {
   const hint = state.view === "skills" ? "<span><kbd>f</kbd>favorite</span><span><kbd>/</kbd>search</span>" : "";
   return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : "engine connected"}</span></footer>`;
@@ -65,6 +79,12 @@ function render(): void {
         ${nav("agents", "Agents", String(state.agents.length))}
         ${nav("versions", "Versions", String(state.versions ? Object.keys(state.versions.items).length : 0))}
         ${nav("usage", "Usage", String(state.usage ? Object.values(state.usage.counts).reduce((a, b) => a + b, 0) : 0))}
+        <p class="rail-label gap">profiles</p>
+        ${state.profiles.length === 0
+          ? '<p class="hint">No profiles yet.</p>'
+          : state.profiles.map((p) => `<div class="profile" data-active="${p.name === state.activeProfile}"><span class="dot"></span><span class="label">${esc(p.name)}</span><span class="count">${p.global.length + p.project.length}</span></div>`).join("")}
+        <p class="rail-label gap">scope</p>
+        ${legend(scopeCounts())}
       </div><div class="rail-foot">engine: python packages/engine</div></aside>
       <section class="main">${mainHtml}</section>
       ${inspHtml}
@@ -139,5 +159,8 @@ export function start(): void {
   });
 
   render();
-  void loadView("skills").then(() => loadView("mcp")).then(() => loadView("agents"));
+  void loadProfiles()
+    .then(() => loadView("skills"))
+    .then(() => loadView("mcp"))
+    .then(() => loadView("agents"));
 }

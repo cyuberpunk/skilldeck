@@ -56,6 +56,14 @@ export type UsageData = {
   counts: Record<string, number>;
 };
 
+export type Profile = {
+  name: string;
+  description: string;
+  global: string[];
+  project: string[];
+  mcp: string[];
+};
+
 export type State = {
   view: View;
   theme: "dark" | "light";
@@ -66,6 +74,8 @@ export type State = {
   agents: Agent[];
   versions: VersionsData | null;
   usage: UsageData | null;
+  profiles: Profile[];
+  activeProfile: string;
   selected: Record<View, string>;
 };
 
@@ -79,6 +89,8 @@ export const state: State = {
   agents: [],
   versions: null,
   usage: null,
+  profiles: [],
+  activeProfile: "",
   selected: { skills: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
@@ -113,6 +125,13 @@ export async function loadVersions(): Promise<void> {
 
 export async function loadUsage(): Promise<void> {
   state.usage = JSON.parse(await engine(["usage", "--json"])) as UsageData;
+}
+
+export async function loadProfiles(): Promise<void> {
+  const map = JSON.parse(await engine(["profiles", "--json"])) as Record<string, Profile>;
+  state.profiles = Object.values(map).sort((a, b) => a.name.localeCompare(b.name));
+  const raw = JSON.parse(await engine(["state", "--json"])) as { profiles?: { active?: string | null } };
+  state.activeProfile = raw.profiles?.active ?? "";
 }
 
 export function sortedSkills(): Skill[] {
