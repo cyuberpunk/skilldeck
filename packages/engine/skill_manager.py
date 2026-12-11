@@ -31,8 +31,21 @@ JSON shapes (stable; the desktop parses these):
     server, null when the store records neither, toolNames: up to the first five
     names in store order, empty when the store records none, lastUsed: the
     stored last used value, null when the store records none.
+  usage --json: one object, always
+    {window, counts, perRepo, note, skippedFiles, skippedLines, totals, days,
+     sessions, topSkills}, plus repo on a --repo read.
+    totals: {sessions, calls, tokensIn, tokensOut, cacheHits, cacheRead}, where
+    sessions counts transcript files, calls counts skill tool calls, cacheHits
+    counts assistant responses that read a cache, cacheRead sums cache read
+    tokens. days: newest first, at most 120, one {date, calls, tokens} per local
+    date. sessions: newest first, one {id, when, calls, tokensIn, tokensOut,
+    cacheHit, transcript} per transcript file, where when is epoch seconds from
+    the transcript's session record (file mtime when it has none) and cacheHit
+    is a 0..1 ratio or null. topSkills: the first 10 skills by calls, descending.
+    A transcript without token fields contributes zeros, not an error.
 """
 import argparse
+import datetime
 import json
 import os
 import shutil
@@ -906,6 +919,11 @@ def mcp_toggle_lines(res: dict) -> list[str]:
 
 # ---------------------------------------------------------------- usage
 
+# Cache entries written before token totals existed carry counts only. The
+# version field makes usage_scan rescan them once instead of reporting zeros.
+USAGE_CACHE_V = 2
+
+
 def _transcript_lines(path: Path):
     """DSH writes zstd-compressed jsonl; Claude and OMP write plain jsonl."""
     try:
@@ -919,13 +937,81 @@ def _transcript_lines(path: Path):
     return out.stdout.decode("utf8", "ignore").splitlines()
 
 
-def _skill_calls_from_lines(lines: list[str], dsh: bool):
-    """Return (cwd, Counter-like dict of skill name -> calls, skipped lines)."""
+def _tokens(*values) -> int:
+    """First numeric token count among the candidate keys, else 0."""
+    for v in values:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return int(v)
+    return 0
+
+
+def _epoch_of(value) -> int | None:
+    """Epoch seconds from a transcript timestamp: ISO 8601 string or epoch number."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and value > 0:
+        # DSH session records write epoch milliseconds
+        return int(value // 1000) if value > 10 ** 11 else int(value)
+    if isinstance(value, str) and value:
+        try:
+            return int(datetime.datetime.fromisoformat(
+                value.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return None
+    return None
+
+
+def _record_usage(r: dict) -> dict | None:
+    """Token counts of one assistant response, whichever agent wrote the transcript.
+
+    DSH puts usage on data, Claude and OMP on message. OMP also writes
+    model_usage records that repeat another record's usage, so only assistant
+    responses count and token totals are never double counted.
+    """
+    data = r.get("data") if isinstance(r.get("data"), dict) else {}
+    msg = r.get("message") if isinstance(r.get("message"), dict) else {}
+    usage = data.get("usage") if r.get("type") == "assistant/message" else None
+    if not isinstance(usage, dict):
+        usage = msg.get("usage") if msg.get("role") == "assistant" else None
+    if not isinstance(usage, dict):
+        return None
+    return {
+        "in": _tokens(usage.get("inputTokens"), usage.get("input_tokens"), usage.get("input")),
+        "out": _tokens(usage.get("outputTokens"), usage.get("output_tokens"), usage.get("output")),
+        "cacheRead": _tokens(usage.get("cacheReadTokens"),
+                             usage.get("cache_read_input_tokens"),
+                             usage.get("cacheRead")),
+    }
+
+
+def _transcript_facts(lines: list[str], dsh: bool) -> dict:
+    """Facts usage_scan caches for one transcript file.
+
+    calls, cwd and skipped keep the old scan's meaning. Tokens and the session
+    start come from the same records; a transcript with no usage fields yields
+    zeros, never an error.
+    """
     counts: dict[str, int] = {}
     cwd = None
     skipped = 0
+    tokens_in = tokens_out = cache_read = cache_hits = responses = 0
+    when = None
+    sid = None
+    # Read the session record before the loop: the per-line prefilter below must
+    # stay cheap, and only the first record can name the session.
+    first = next((ln for ln in lines if ln.strip()), None)
+    if first is not None:
+        try:
+            head = json.loads(first)
+        except ValueError:
+            head = None
+        if isinstance(head, dict) and head.get("type") == "session":
+            when = _epoch_of(head.get("createdAt")) or _epoch_of(head.get("timestamp"))
+            if isinstance(head.get("id"), str):
+                sid = head["id"]
     for line in lines:
-        if '"skill"' not in line and '"Skill"' not in line and '"cwd"' not in line:
+        if ('"skill"' not in line and '"Skill"' not in line and '"cwd"' not in line
+                and '"usage"' not in line):
             continue
         try:
             r = json.loads(line)
@@ -934,24 +1020,37 @@ def _skill_calls_from_lines(lines: list[str], dsh: bool):
             continue
         if not isinstance(r, dict):
             continue
-        data = r.get("data") or {}
+        data = r.get("data") if isinstance(r.get("data"), dict) else {}
         if dsh and r.get("type") == "session" and isinstance(data.get("cwd"), str):
             cwd = data["cwd"]
-        name = data.get("name") if isinstance(data, dict) else None
-        if name not in ("skill", "Skill"):
-            continue
-        args = data.get("arguments") or data.get("input") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except ValueError:
-                args = {}
-        if not isinstance(args, dict):
-            continue
-        sk = args.get("name") or args.get("skill") or args.get("command")
-        if isinstance(sk, str) and sk:
-            counts[sk] = counts.get(sk, 0) + 1
-    return cwd, counts, skipped
+        if r.get("type") == "session":
+            when = when or _epoch_of(r.get("createdAt")) or _epoch_of(r.get("timestamp"))
+            if sid is None and isinstance(r.get("id"), str):
+                sid = r["id"]
+        name = data.get("name")
+        if name in ("skill", "Skill"):
+            args = data.get("arguments") or data.get("input") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {}
+            if isinstance(args, dict):
+                sk = args.get("name") or args.get("skill") or args.get("command")
+                if isinstance(sk, str) and sk:
+                    counts[sk] = counts.get(sk, 0) + 1
+        u = _record_usage(r)
+        if u:
+            tokens_in += u["in"]
+            tokens_out += u["out"]
+            cache_read += u["cacheRead"]
+            if u["cacheRead"]:
+                cache_hits += 1
+            responses += 1
+    return {"v": USAGE_CACHE_V, "cwd": cwd, "counts": counts, "when": when, "id": sid,
+            "usageIn": tokens_in, "usageOut": tokens_out,
+            "usageCacheRead": cache_read, "usageHits": cache_hits,
+            "usageResponses": responses, "skipped": skipped}
 
 
 def _session_files(home: Path) -> list[tuple[Path, bool]]:
@@ -968,6 +1067,14 @@ def _session_files(home: Path) -> list[tuple[Path, bool]]:
     return files
 
 
+def _session_stem(path: Path) -> str:
+    """Transcript file stem without the jsonl suffix, for sessions with no record id."""
+    for suffix in (".jsonl.zstd", ".jsonl"):
+        if path.name.endswith(suffix):
+            return path.name[:-len(suffix)]
+    return path.stem
+
+
 def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
     st = load_state(home)
     cache = st["usage"].setdefault("files", {})
@@ -976,6 +1083,11 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
     per_repo: dict[str, dict[str, int]] = {}
     skipped_files = 0
     skipped_lines = 0
+    totals = {"sessions": 0, "calls": 0, "tokensIn": 0, "tokensOut": 0,
+              "cacheHits": 0, "cacheRead": 0}
+    sessions: list[dict] = []
+    days: dict[str, dict] = {}
+    want = str(repo) if repo else None
     for path, dsh in _session_files(home):
         try:
             stat = path.stat()
@@ -985,22 +1097,59 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
             continue
         key = str(path)
         entry = cache.get(key)
-        if entry and entry.get("size") == stat.st_size and entry.get("mtime") == int(stat.st_mtime):
-            cwd, c = entry.get("cwd"), entry.get("counts", {})
+        # v keeps old cache entries, which carry counts but no tokens, out of
+        # the totals: they are rescanned once and then stay cheap.
+        if (entry and entry.get("v") == USAGE_CACHE_V
+                and entry.get("size") == stat.st_size
+                and entry.get("mtime") == int(stat.st_mtime)):
+            facts = entry
         else:
             lines = _transcript_lines(path)
             if lines is None:
                 skipped_files += 1
                 continue
-            cwd, c, sk = _skill_calls_from_lines(lines, dsh)
-            skipped_lines += sk
-            cache[key] = {"size": stat.st_size, "mtime": int(stat.st_mtime),
-                          "cwd": cwd, "counts": c}
+            facts = _transcript_facts(lines, dsh)
+            skipped_lines += facts.pop("skipped")
+            facts["size"] = stat.st_size
+            facts["mtime"] = int(stat.st_mtime)
+            cache[key] = facts
+        c = facts.get("counts", {})
+        cwd = facts.get("cwd")
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
             if cwd:
                 per_repo.setdefault(cwd, {})
                 per_repo[cwd][k] = per_repo[cwd].get(k, 0) + v
+        if want and cwd != want:
+            continue
+        when = facts.get("when") or int(stat.st_mtime)
+        tokens_in = facts.get("usageIn", 0)
+        tokens_out = facts.get("usageOut", 0)
+        calls = sum(c.values())
+        totals["sessions"] += 1
+        totals["calls"] += calls
+        totals["tokensIn"] += tokens_in
+        totals["tokensOut"] += tokens_out
+        totals["cacheHits"] += facts.get("usageHits", 0)
+        totals["cacheRead"] += facts.get("usageCacheRead", 0)
+        responses = facts.get("usageResponses", 0)
+        try:
+            transcript = str(path.resolve())
+        except OSError:
+            transcript = str(path)
+        sessions.append({
+            "id": facts.get("id") or _session_stem(path),
+            "when": int(when),
+            "calls": calls,
+            "tokensIn": tokens_in,
+            "tokensOut": tokens_out,
+            "cacheHit": round(facts.get("usageHits", 0) / responses, 4) if responses else None,
+            "transcript": transcript,
+        })
+        date = time.strftime("%Y-%m-%d", time.localtime(when))
+        day = days.setdefault(date, {"date": date, "calls": 0, "tokens": 0})
+        day["calls"] += calls
+        day["tokens"] += tokens_in + tokens_out
     # Drop cache entries outside the window so the state file stays small.
     cache = {k: v for k, v in cache.items() if v.get("mtime", 0) >= cutoff}
     st["usage"]["files"] = cache
@@ -1013,12 +1162,20 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
         usage.update({"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
                       "scannedAt": int(time.time())})
         save_state(home, st)
+    sessions.sort(key=lambda s: (-s["when"], s["id"]))
+    cutoff_date = time.strftime("%Y-%m-%d", time.localtime(cutoff))
+    day_rows = sorted((d for d in days.values() if d["date"] >= cutoff_date),
+                      key=lambda d: d["date"], reverse=True)[:120]
     result = {"window": f"{since_days}d", "counts": counts, "perRepo": per_repo,
+              "note": "counts only skills invoked through the skill tool, not skills loaded from the catalog",
               "skippedFiles": skipped_files, "skippedLines": skipped_lines,
-              "note": "counts only skills invoked through the skill tool, not skills loaded from the catalog"}
+              "totals": totals, "days": day_rows, "sessions": sessions,
+              "topSkills": []}
     if repo:
         result["repo"] = str(repo)
         result["counts"] = per_repo.get(str(repo), {})
+    top = sorted(result["counts"].items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    result["topSkills"] = [{"name": k, "calls": v} for k, v in top]
     return result
 
 

@@ -1,7 +1,9 @@
+import datetime
 import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import skill_manager as sm
@@ -20,6 +22,148 @@ def write_profile(home: Path, name: str, **kw):
     d = home / sm.PROFILES
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{name}.json").write_text(json.dumps({"name": name, **body}))
+
+
+def usage_tests(tmp: Path):
+    """Usage aggregates on synthetic transcripts under a temp home."""
+    home = tmp / "usage-home"
+    proj = home / ".claude/projects/p1"
+    proj.mkdir(parents=True)
+
+    def transcript(name, records):
+        p = proj / name
+        p.write_text("".join(json.dumps(r) + "\n" for r in records))
+        return p
+
+    a = transcript("aaaa.jsonl", [
+        {"type": "session", "timestamp": "2026-12-10T10:00:00Z"},
+        {"type": "tool/call", "data": {"name": "skill", "arguments": {"name": "alpha"}}},
+        {"type": "assistant",
+         "message": {"role": "assistant",
+                     "usage": {"input_tokens": 100, "output_tokens": 20,
+                               "cache_read_input_tokens": 40}}},
+        {"type": "tool/call", "data": {"name": "Skill", "arguments": {"name": "beta"}}},
+        {"type": "tool/call", "data": {"name": "skill", "arguments": {"name": "alpha"}}},
+        {"type": "assistant",
+         "message": {"role": "assistant",
+                     "usage": {"input_tokens": 50, "output_tokens": 10,
+                               "cache_read_input_tokens": 0}}},
+    ])
+    transcript("bbbb.jsonl", [
+        {"type": "session", "timestamp": "2026-12-11T09:00:00Z"},
+        {"type": "tool/call", "data": {"name": "skill", "arguments": {"name": "gamma"}}},
+        {"type": "assistant", "message": {"role": "assistant", "content": []}},
+    ])
+
+    res = sm.usage_scan(home, 30, None)
+    # the old keys and the old note wording must not change
+    assert res["window"] == "30d"
+    assert res["counts"] == {"alpha": 2, "beta": 1, "gamma": 1}, res["counts"]
+    assert res["perRepo"] == {}, res["perRepo"]
+    assert res["note"] == ("counts only skills invoked through the skill tool, "
+                           "not skills loaded from the catalog")
+    assert res["skippedFiles"] == 0 and res["skippedLines"] == 0
+    # token totals come from assistant records only
+    assert res["totals"] == {"sessions": 2, "calls": 4, "tokensIn": 150,
+                             "tokensOut": 30, "cacheHits": 1,
+                             "cacheRead": 40}, res["totals"]
+    by_id = {s["id"]: s for s in res["sessions"]}
+    assert set(by_id) == {"aaaa", "bbbb"}, by_id
+    assert [s["id"] for s in res["sessions"]] == ["bbbb", "aaaa"], res["sessions"]
+    a_row = by_id["aaaa"]
+    assert a_row["calls"] == 3 and a_row["tokensIn"] == 150 and a_row["tokensOut"] == 30
+    assert a_row["cacheHit"] == 0.5, a_row
+    assert a_row["when"] == int(datetime.datetime(
+        2026, 12, 10, 10, tzinfo=datetime.timezone.utc).timestamp())
+    assert a_row["transcript"] == str(a.resolve())
+    # a transcript with no usage fields reports zeros and a null ratio
+    b_row = by_id["bbbb"]
+    assert b_row["tokensIn"] == 0 and b_row["tokensOut"] == 0, b_row
+    assert b_row["cacheHit"] is None, b_row
+    # days group by local date from the same timestamp, newest first
+    dates = [d["date"] for d in res["days"]]
+    assert dates == sorted({time.strftime("%Y-%m-%d", time.localtime(s["when"]))
+                            for s in res["sessions"]}, reverse=True), dates
+    assert sum(d["calls"] for d in res["days"]) == 4
+    assert sum(d["tokens"] for d in res["days"]) == 180
+    assert res["topSkills"] == [{"name": "alpha", "calls": 2},
+                                {"name": "beta", "calls": 1},
+                                {"name": "gamma", "calls": 1}], res["topSkills"]
+
+    # a repeated read with an unchanged cache writes no state
+    state = home / sm.STATE
+    before = state.read_bytes()
+    sm.usage_scan(home, 30, None)
+    assert state.read_bytes() == before, "usage wrote state with an unchanged cache"
+
+    # topSkills keeps the first 10, descending
+    transcript("cccc.jsonl", [{"type": "session", "timestamp": "2026-12-12T00:00:00Z"}] + [
+        {"type": "tool/call",
+         "data": {"name": "skill", "arguments": {"name": f"k{i:02d}"}}}
+        for i in range(1, 13) for _ in range(i)])
+    res2 = sm.usage_scan(home, 30, None)
+    top = res2["topSkills"]
+    assert len(top) == 10, top
+    assert [t["name"] for t in top] == [f"k{i:02d}" for i in range(12, 2, -1)], top
+    assert top[0] == {"name": "k12", "calls": 12}, top[0]
+
+    # the empty home returns the same keys with zero and empty values
+    empty = tmp / "usage-empty"
+    res0 = sm.usage_scan(empty, 30, None)
+    for key in ("window", "counts", "perRepo", "note", "skippedFiles",
+                "skippedLines", "totals", "days", "sessions", "topSkills"):
+        assert key in res0, key
+    assert res0["counts"] == {} and res0["perRepo"] == {}
+    assert res0["totals"] == {"sessions": 0, "calls": 0, "tokensIn": 0,
+                              "tokensOut": 0, "cacheHits": 0, "cacheRead": 0}
+    assert res0["days"] == [] and res0["sessions"] == [] and res0["topSkills"] == []
+
+    # days stop at 120 entries, newest first
+    cap_home = tmp / "usage-cap"
+    cap = cap_home / ".claude/projects/p1"
+    cap.mkdir(parents=True)
+    now = int(time.time())
+    for i in range(130):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - i * 86400))
+        (cap / f"s{i:03d}.jsonl").write_text(json.dumps(
+            {"type": "session", "timestamp": stamp}) + "\n" + json.dumps(
+            {"type": "tool/call",
+             "data": {"name": "skill", "arguments": {"name": "x"}}}) + "\n")
+    capres = sm.usage_scan(cap_home, 500, None)
+    assert len(capres["days"]) == 120, len(capres["days"])
+    cap_dates = [d["date"] for d in capres["days"]]
+    assert cap_dates == sorted(cap_dates, reverse=True), cap_dates
+
+    # DSH and OMP records carry different usage key names and timestamps
+    dsh_lines = [
+        json.dumps({"type": "session", "id": "session-x",
+                    "createdAt": 1796723570959, "cwd": "/r"}),
+        json.dumps({"type": "tool/call",
+                    "data": {"name": "skill", "arguments": {"name": "delta"}}}),
+        json.dumps({"type": "assistant/message",
+                    "data": {"usage": {"inputTokens": 7, "outputTokens": 3,
+                                       "cacheReadTokens": 2}}}),
+    ]
+    facts = sm._transcript_facts(dsh_lines, True)
+    assert facts["counts"] == {"delta": 1}, facts
+    # cwd keeps the old data.cwd rule, so a top level cwd leaves perRepo empty
+    assert facts["cwd"] is None and facts["id"] == "session-x", facts
+    assert facts["when"] == 1796723570, facts
+    assert (facts["usageIn"], facts["usageOut"], facts["usageCacheRead"],
+            facts["usageHits"]) == (7, 3, 2, 1), facts
+    omp_lines = [
+        json.dumps({"type": "session", "id": "omp-1",
+                    "timestamp": "2026-11-09T12:29:12.596Z", "cwd": "/o"}),
+        json.dumps({"type": "message",
+                    "message": {"role": "assistant",
+                                "usage": {"input": 400, "output": 38,
+                                          "cacheRead": 0}}}),
+        json.dumps({"type": "model_usage",
+                    "usage": {"input": 999, "output": 999, "cacheRead": 999}}),
+    ]
+    ofacts = sm._transcript_facts(omp_lines, False)
+    assert (ofacts["usageIn"], ofacts["usageOut"]) == (400, 38), ofacts
+    assert ofacts["usageHits"] == 0, ofacts
 
 
 def run():
@@ -212,6 +356,8 @@ def run():
         # dangling link is reported
         os.symlink(home / "nowhere", home / ".dsh/skills/ghost")
         assert any("ghost" in p for p in sm.audit(home))
+
+        usage_tests(Path(tmp))
     print("ok: all skill_manager tests passed")
 
 
