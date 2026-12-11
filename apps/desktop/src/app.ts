@@ -3,6 +3,7 @@ import { loadProfiles, loadVersions, root, scopeMark, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
+import * as favourites from "./views/favourites";
 import * as mcp from "./views/mcp";
 import * as skills from "./views/skills";
 import * as usage from "./views/usage";
@@ -10,6 +11,7 @@ import * as versions from "./views/versions";
 
 const routes = {
   skills: { load: skills.load, render: skills.render },
+  favourites: { load: favourites.load, render: favourites.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -85,6 +87,7 @@ function render(): void {
       <aside class="rail"><div class="rail-scroll">
         <p class="rail-label">views</p>
         ${nav("skills", "Skills", `${on}/${state.skills.length}`)}
+        ${nav("favourites", "Favourites", String(state.skills.filter((s) => s.favorite).length))}
         ${nav("mcp", "MCP", `${mcpOn}/${state.mcp.length}`)}
         ${nav("agents", "Agents", String(state.agents.length))}
         ${nav("versions", "Versions", String(state.versions ? Object.keys(state.versions.items).length : 0))}
@@ -146,6 +149,29 @@ function wire(): void {
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
   });
+  root.querySelectorAll<HTMLElement>("[data-filter]").forEach((chipEl) => {
+    chipEl.addEventListener("click", () => {
+      const kind = chipEl.dataset.filter as "all" | "favourite" | "untagged" | "tag";
+      const next = kind === "tag" ? { kind, tag: chipEl.dataset.tag ?? "" } : { kind };
+      void favourites.setFilter(next).then(render);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-untag]").forEach((chipEl) => {
+    chipEl.addEventListener("click", () => {
+      void favourites.removeTag(chipEl.dataset.name ?? "", chipEl.dataset.untag ?? "").then(render);
+    });
+  });
+  document.getElementById("favourite-toggle")?.addEventListener("click", () => {
+    const name = (document.getElementById("favourite-toggle") as HTMLElement).dataset.name ?? "";
+    void favourites.toggleFavorite(name).then(render);
+  });
+  const tagInput = document.getElementById("tag-input") as HTMLInputElement | null;
+  tagInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const tag = tagInput.value.trim().toLowerCase();
+    if (!tag) return;
+    void favourites.addTag(tagInput.dataset.name ?? "", tag).then(render);
+  });
   const query = document.getElementById("query") as HTMLInputElement | null;
   query?.addEventListener("input", () => {
     state.query = query.value;
@@ -157,7 +183,7 @@ function wire(): void {
 }
 
 export function start(): void {
-  const viewKeys: View[] = ["skills", "mcp", "agents", "versions", "usage"];
+  const viewKeys: View[] = ["skills", "favourites", "mcp", "agents", "versions"];
   document.addEventListener("keydown", (event) => {
     const typing = event.target instanceof HTMLInputElement;
     const index = Number(event.key) - 1;

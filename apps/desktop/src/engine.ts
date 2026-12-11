@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "skills" | "mcp" | "agents" | "versions" | "usage";
+export type View = "skills" | "favourites" | "mcp" | "agents" | "versions" | "usage";
 
 export type Skill = {
   name: string;
@@ -96,7 +96,7 @@ export const state: State = {
   usage: null,
   profiles: [],
   activeProfile: "",
-  selected: { skills: "", mcp: "", agents: "", versions: "", usage: "" },
+  selected: { skills: "", favourites: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
 export const root = document.getElementById("app")!;
