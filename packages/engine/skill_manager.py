@@ -25,6 +25,12 @@ JSON shapes (stable; the desktop parses these):
     config add|remove: {scope, entry, change, path}.
     scope: "global" or "project", entry: the path as written, change: "added",
     "removed" or "unchanged" for a duplicate add, path: the agents.json file.
+  mcp list --json: array with one object per server, always
+    {name, enabled, transport, tools, tokens, endpoint, toolNames, lastUsed}.
+    endpoint: the stdio command line with its args, or the URL for an http
+    server, null when the store records neither, toolNames: up to the first five
+    names in store order, empty when the store records none, lastUsed: the
+    stored last used value, null when the store records none.
 """
 import argparse
 import json
@@ -789,9 +795,16 @@ def mcp_rows(home: Path) -> list[dict]:
     for name in sorted(servers):
         s = servers[name]
         c = cache.get(name, {})
+        cmd = s.get("command")
+        endpoint = (" ".join([str(cmd)] + [str(a) for a in s.get("args") or []]) if cmd
+                    else s.get("url") or None)
+        stored = s.get("toolNames") or []
+        names = [str(t.get("name") if isinstance(t, dict) else t) for t in stored]
         rows.append({"name": name, "enabled": bool(s.get("enabled")),
                      "transport": s.get("transport"), "tools": c.get("tools"),
-                     "tokens": c.get("tokens")})
+                     "tokens": c.get("tokens"), "endpoint": endpoint,
+                     "toolNames": [n for n in names if n][:5],
+                     "lastUsed": s.get("lastUsed")})
     return rows
 
 
