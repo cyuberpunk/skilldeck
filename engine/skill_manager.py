@@ -860,6 +860,101 @@ def tui(home: Path, repo: Path, profile: str | None) -> None:
     os.execve(str(binary), args, {**os.environ, **env})
 
 
+# ---------------------------------------------------------------- import
+
+import_backup_root = lambda home: home / ".dsh" / "import-backup"
+
+
+def _skill_md_bytes(path: Path) -> bytes:
+    try:
+        return (path / "SKILL.md").read_bytes()
+    except OSError:
+        return b""
+
+
+def _same_skill(a: Path, b: Path) -> bool:
+    """Same name and same SKILL.md bytes is close enough to call it a duplicate."""
+    return _skill_md_bytes(a) == _skill_md_bytes(b) != b""
+
+
+def _backup_path(home: Path, stamp: str, index: int, name: str) -> Path:
+    return import_backup_root(home) / stamp / f"{index:03d}-{name}"
+
+
+def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False) -> list[str]:
+    """Adopt skills that already sit in agent folders but not in the library.
+
+    A skill lives in one place (the library) and every agent folder points at it,
+    so this moves the folder into the library, keeps a copy of the original under
+    ~/.dsh/import-backup, then links the agent folder at the library entry.
+    Nothing is deleted; a library skill with the same name but different content
+    is left alone and reported as a conflict.
+    """
+    lib = library_root(home)
+    if not lib.is_dir():
+        lib.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    roots: list[tuple[Path, str]] = [(home, t) for t in global_targets(home)]
+    if repo:
+        roots += [(repo, t) for t in project_targets(repo)]
+
+    done: list[str] = []
+    seen: set[str] = set()
+    for base, t in roots:
+        d = base / t
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if p.name.startswith("."):
+                continue
+            name = p.name
+            label = f"{p}"
+            if not SAFE_NAME_RE.match(name):
+                done.append(f"skip {label}: unsafe name")
+                continue
+            if p.is_symlink():
+                if not p.exists():
+                    done.append(f"skip {label}: broken link")
+                    continue
+                if _is_link_to(p, lib / name):
+                    done.append(f"ok {label}")
+                    continue
+                if not (p.is_dir() and (p / "SKILL.md").is_file()):
+                    done.append(f"skip {label}: not a skill folder")
+                    continue
+            elif not (p.is_dir() and (p / "SKILL.md").is_file()):
+                done.append(f"skip {label}: no SKILL.md")
+                continue
+
+            dest = lib / name
+            if dest.exists():
+                if _same_skill(p, dest):
+                    if dry_run:
+                        done.append(f"would link {label}")
+                        continue
+                    backup = _backup_path(home, stamp, len(seen), name)
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(p), str(backup))
+                    os.symlink(dest, p)
+                    seen.add(name)
+                    done.append(f"linked {label} (already in library)")
+                else:
+                    done.append(f"conflict {label}: library {name} differs, left untouched")
+                continue
+
+            if dry_run:
+                done.append(f"would import {label} -> {dest}")
+                continue
+            shutil.copytree(p, dest, symlinks=False)
+            backup = _backup_path(home, stamp, len(seen), name)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(p), str(backup))
+            os.symlink(dest, p)
+            seen.add(name)
+            done.append(f"imported {name} -> {dest} (original in {backup})")
+    return done
+
+
 # ---------------------------------------------------------------- cli
 
 def main(argv=None) -> int:
@@ -885,6 +980,11 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
+
+    im = sub.add_parser("import")
+    im.add_argument("--repo", default=None)
+    im.add_argument("--dry-run", action="store_true", dest="dry_run")
+    im.add_argument("--json", action="store_true", dest="json")
 
     pv = sub.add_parser("preview")
     pv.add_argument("--repo", default=".")
@@ -955,6 +1055,13 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "import":
+        res = import_existing(home, Path(a.repo).resolve() if a.repo else None,
+                             dry_run=a.dry_run)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print("\n".join(res) if res else "nothing to import")
     elif a.cmd == "repair":
         if a.yes:
             print("\n".join(repair(home)))

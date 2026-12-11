@@ -380,8 +380,17 @@ python3 "$ENGINE" mcp list
 python3 "$ENGINE" mcp measure
 python3 "$ENGINE" mcp off DoopDesign
 python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
-python3 "$ENGINE" audit
+python3 "$ENGINE" import --dry-run            # what would be adopted
+python3 "$ENGINE" import                      # adopt, link back, keep a backup
 ```
+
+`import` takes skills that already sit in agent folders and are missing from the
+library, copies each into `~/.agents/library/skills`, keeps the original under
+`~/.dsh/import-backup/<timestamp>/`, then replaces the agent entry with a symlink.
+Nothing is deleted, and a library skill with the same name but different content
+is reported as a conflict and left untouched. Run it with `--dry-run` first.
+
+It also works for a project: `python3 "$ENGINE" import --repo ~/project/my-app`.
 
 ---
 

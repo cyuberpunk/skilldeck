@@ -39,6 +39,7 @@ jobs:
           python3 engine/test_repair.py
           python3 engine/test_targets.py
           python3 engine/test_mcp_toggle.py
+          python3 engine/test_import.py
 
       - name: Go vet
         run: go vet ./...
