@@ -21,6 +21,10 @@ JSON shapes (stable; the desktop parses these):
     kind: "folder" or "git", found: one row per skill folder with its source
     path and action "add", "would-add" or "skip", cloned: true when a git
     source was cloned into a temp dir instead of read from a local folder.
+  config --json: {path, global, project, problems}, plus a write object on
+    config add|remove: {scope, entry, change, path}.
+    scope: "global" or "project", entry: the path as written, change: "added",
+    "removed" or "unchanged" for a duplicate add, path: the agents.json file.
 """
 import argparse
 import json
@@ -359,6 +363,74 @@ def config_problems(home: Path) -> list[str]:
             if _clean_root(value) is None:
                 bad.append(f"{key}: ignored {value!r}")
     return bad
+
+
+CONFIG_SCOPES = ("global", "project")
+
+
+def _config_for_edit(home: Path) -> dict:
+    """Read agents.json for editing. Unreadable content is refused, never replaced."""
+    p = home / SKILLDECK_CONFIG
+    try:
+        text = p.read_text(encoding="utf8")
+    except FileNotFoundError:
+        text = "{}"
+    except OSError as exc:
+        raise SystemExit(f"cannot read config {p}: {exc}") from exc
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise SystemExit(f"config {p} is not valid JSON; fix it before editing: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"config {p} is not a JSON object; fix it before editing")
+    for key in CONFIG_SCOPES:
+        values = data.get(key)
+        if values is None:
+            data[key] = []
+        elif isinstance(values, str):
+            data[key] = [values]
+        elif not isinstance(values, list):
+            raise SystemExit(f"config {p} has {key}: not a list; fix it before editing")
+    ordered = {key: data[key] for key in CONFIG_SCOPES}
+    ordered.update({k: v for k, v in data.items() if k not in CONFIG_SCOPES})
+    return ordered
+
+
+def config_edit(home: Path, action: str, scope: str, entry: str) -> dict:
+    """Add or remove one custom skill root.
+
+    Validation is _clean_root, the rule the reader applies, so every written
+    entry is one the scan will use. Adding a path already listed is a no-op;
+    removing one that is not listed is an error.
+    """
+    if action not in ("add", "remove"):
+        raise SystemExit(f"config action must be add or remove, not {action!r}")
+    if scope not in CONFIG_SCOPES:
+        raise SystemExit(f"config scope must be global or project, not {scope!r}")
+    root = _clean_root(entry)
+    if root is None:
+        raise SystemExit(
+            f"refuse: {entry!r} must be a relative path inside the home or the repo, "
+            "with no leading ~ and no ..")
+    p = home / SKILLDECK_CONFIG
+    data = _config_for_edit(home)
+    values = data[scope]
+    same = [i for i, value in enumerate(values) if _clean_root(value) == root]
+    if action == "add":
+        change = "unchanged"
+        if not same:
+            values.append(root)
+            change = "added"
+    else:
+        if not same:
+            listed = ", ".join(sorted(custom_targets(home)[scope])) or "none"
+            raise SystemExit(f"{root} is not a {scope} path in {p} (have: {listed})")
+        for i in reversed(same):
+            del values[i]
+        change = "removed"
+    if change != "unchanged":
+        _atomic_write(p, json.dumps(data, indent=2) + "\n", mode=0o600)
+    return {"scope": scope, "entry": root, "change": change, "path": str(p)}
 
 # ---------------------------------------------------------------- targets
 
@@ -1571,6 +1643,10 @@ def main(argv=None) -> int:
     sub.add_parser("serve-mcp")
 
     cf = sub.add_parser("config")
+    cf.add_argument("action", nargs="?", choices=["add", "remove"],
+                    help="add or remove one custom skill root; omit to list")
+    cf.add_argument("scope", nargs="?", choices=["global", "project"])
+    cf.add_argument("path", nargs="?")
     cf.add_argument("--json", action="store_true", dest="json")
 
     fv = sub.add_parser("favorite")
@@ -1680,10 +1756,22 @@ def main(argv=None) -> int:
     elif a.cmd == "serve-mcp":
         return serve_mcp(home)
     elif a.cmd == "config":
+        if a.action is None and (a.scope or a.path):
+            raise SystemExit("config takes add|remove global|project <path>, or no arguments")
+        if a.action and not a.scope:
+            raise SystemExit(f"config {a.action} needs global or project")
+        if a.action and not a.path:
+            raise SystemExit(f"config {a.action} needs a path")
+        write = config_edit(home, a.action, a.scope, a.path) if a.action else None
         cfg = custom_targets(home)
         problems = config_problems(home)
+        res = {"path": str(home / SKILLDECK_CONFIG), **cfg, "problems": problems}
+        if write is not None:
+            res["write"] = write
         if a.json:
-            print(json.dumps({"path": str(home / SKILLDECK_CONFIG), **cfg, "problems": problems}, indent=2))
+            print(json.dumps(res, indent=2))
+        elif write is not None:
+            print(f"config {write['scope']}: {write['change']} {write['entry']}")
         else:
             print(f"config {home / SKILLDECK_CONFIG}")
             for key in ("global", "project"):
