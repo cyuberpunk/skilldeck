@@ -28,7 +28,7 @@ ACCEPT: ui/table.ts renders table head and rows with body rows 36 px and head 40
 VERIFY: pnpm check; build; compare one screenshot per view against the frame; make check-constraints (design token and currency checks must stay green).
 DEPS: P0-T02b. FILES: src/ui/table.ts, inspector.ts, chips.ts, styles/app.css. SCOPE: M.
 
-### [ ] P0-T04 Theme switch, persistence, window geometry
+### [x] P0-T04 Theme switch, persistence, window geometry
 ACCEPT: theme toggle writes data-doop-theme and localStorage; restored on launch; window 1280x880 centered, min 1024x720; both themes render every existing view.
 VERIFY: launch, toggle theme on each view, quit, relaunch and confirm the theme persisted; pnpm check; cargo check.
 DEPS: P0-T03. FILES: src/app.ts, styles/app.css, src-tauri/tauri.conf.json. SCOPE: S.
