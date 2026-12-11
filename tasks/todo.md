@@ -38,7 +38,7 @@ ACCEPT: scripts/sync-doop-tokens.sh writes tokens.css from the Doop CSS export U
 VERIFY: run the script against the current canvas export, confirm no diff; introduce a fake diff in a temp copy and confirm the check fails; make check-constraints.
 DEPS: P0-T01. FILES: scripts/sync-doop-tokens.sh, src/styles/tokens.css, CONSTRAINTS.md row. SCOPE: S.
 
-### [ ] P0-T06 Constraints gate in CI Desktop Build
+### [x] P0-T06 Constraints gate in CI Desktop Build
 ACCEPT: the Desktop Build job runs make check-constraints before the frontend build and fails the job on a policy violation. No new action or dependency.
 VERIFY: push a branch with a deliberate @ts-ignore in a scratch file, confirm the job fails; remove and confirm green. This is a CI change, owner approval is required before merging.
 DEPS: P0-T01. FILES: .github/workflows/ci.yml. SCOPE: XS. CI CHANGE: ask first.

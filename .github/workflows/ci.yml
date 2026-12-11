@@ -66,6 +66,9 @@ jobs:
       - name: Install workspace
         run: pnpm install --ignore-scripts
 
+      - name: Policy gate
+        run: make check-constraints
+
       - name: Typecheck and build frontend
         run: pnpm -C apps/desktop build
 
