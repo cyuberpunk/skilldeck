@@ -146,8 +146,11 @@ def usage_tests(tmp: Path):
     ]
     facts = sm._transcript_facts(dsh_lines, True)
     assert facts["counts"] == {"delta": 1}, facts
-    # cwd keeps the old data.cwd rule, so a top level cwd leaves perRepo empty
-    assert facts["cwd"] is None and facts["id"] == "session-x", facts
+    # DSH writes cwd on the record itself; the nested data.cwd form still works
+    assert facts["cwd"] == "/r" and facts["id"] == "session-x", facts
+    nested = sm._transcript_facts(
+        [json.dumps({"type": "session", "id": "s2", "data": {"cwd": "/nested"}})], True)
+    assert nested["cwd"] == "/nested", nested
     assert facts["when"] == 1796723570, facts
     assert (facts["usageIn"], facts["usageOut"], facts["usageCacheRead"],
             facts["usageHits"]) == (7, 3, 2, 1), facts

@@ -921,7 +921,7 @@ def mcp_toggle_lines(res: dict) -> list[str]:
 
 # Cache entries written before token totals existed carry counts only. The
 # version field makes usage_scan rescan them once instead of reporting zeros.
-USAGE_CACHE_V = 2
+USAGE_CACHE_V = 3
 
 
 def _transcript_lines(path: Path):
@@ -1021,8 +1021,12 @@ def _transcript_facts(lines: list[str], dsh: bool) -> dict:
         if not isinstance(r, dict):
             continue
         data = r.get("data") if isinstance(r.get("data"), dict) else {}
-        if dsh and r.get("type") == "session" and isinstance(data.get("cwd"), str):
-            cwd = data["cwd"]
+        if dsh and r.get("type") == "session":
+            # DSH writes cwd on the record itself; older transcripts nested it
+            # under data, so read both instead of losing every repo attribution.
+            recorded_cwd = r.get("cwd") if isinstance(r.get("cwd"), str) else data.get("cwd")
+            if isinstance(recorded_cwd, str):
+                cwd = recorded_cwd
         if r.get("type") == "session":
             when = when or _epoch_of(r.get("createdAt")) or _epoch_of(r.get("timestamp"))
             if sid is None and isinstance(r.get("id"), str):
