@@ -119,7 +119,7 @@ export function render(): string {
     ? '<button class="pill" id="import-run">Import selected</button>'
     : "";
 
-  const toolbar = `<div class="toolbar"><h1>Import</h1><span class="counts"><b>${total} candidates</b> · ${conflicts} conflicts</span><span class="spacer"></span><button class="pill" id="import-dry-run">Dry run again</button>${runPill}</div>`;
+  const toolbar = `<div class="toolbar"><h1>Import</h1><span class="counts"><b>${total} candidates</b> · ${conflicts} conflicts</span><span class="spacer"></span><button class="pill" id="open-add-source">Add source</button><button class="pill" id="import-dry-run">Dry run again</button>${runPill}</div>`;
 
   const stats = `<div class="stats">
       <div class="stat"><span class="label">candidates</span><span class="value">${total}</span><span class="hint">folders outside the library</span></div>

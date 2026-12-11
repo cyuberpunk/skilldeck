@@ -4,9 +4,11 @@ import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
+import * as addSourceView from "./views/add-source";
 import * as importView from "./views/import";
 import * as mcp from "./views/mcp";
 import * as profileEdit from "./views/profile-edit";
+import * as pathsView from "./views/paths";
 import * as profiles from "./views/profiles";
 import * as skills from "./views/skills";
 import * as usage from "./views/usage";
@@ -18,6 +20,8 @@ const routes = {
   profiles: { load: profiles.load, render: profiles.render },
   "profile-edit": { load: profileEdit.load, render: profileEdit.render },
   import: { load: importView.load, render: importView.render },
+  "add-source": { load: async () => undefined, render: addSourceView.render },
+  paths: { load: pathsView.load, render: pathsView.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -163,10 +167,63 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("open-add-source")?.addEventListener("click", () => {
+    state.view = "add-source";
+    render();
+    void loadView("add-source");
+  });
   document.getElementById("open-import")?.addEventListener("click", () => {
     state.view = "import";
     render();
     void loadView("import");
+  });
+  document.getElementById("open-paths")?.addEventListener("click", () => {
+    state.view = "paths";
+    render();
+    void loadView("paths");
+  });
+  const readInput = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  document.getElementById("add-global-submit")?.addEventListener("click", () => {
+    void pathsView.add("global", readInput("add-global")).then(render);
+  });
+  document.getElementById("add-project-submit")?.addEventListener("click", () => {
+    void pathsView.add("project", readInput("add-project")).then(render);
+  });
+  for (const id of ["add-global", "add-project"]) {
+    document.getElementById(id)?.addEventListener("keydown", (event) => {
+      const keyboard = event as KeyboardEvent;
+      if (keyboard.key !== "Enter") return;
+      const scope = id === "add-global" ? "global" : "project";
+      void pathsView.add(scope, (event.target as HTMLInputElement).value).then(render);
+    });
+  }
+  root.querySelectorAll<HTMLElement>("[data-remove]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const scope = (button.dataset.scope as "global" | "project") ?? "global";
+      void pathsView.remove(scope, button.dataset.remove ?? "").then(render);
+    });
+  });
+  document.getElementById("show-config")?.addEventListener("click", () => {
+    void pathsView.openConfig();
+  });
+  document.getElementById("add-fetch")?.addEventListener("click", () => {
+    const input = document.getElementById("add-source") as HTMLInputElement | null;
+    void addSourceView.fetch(input?.value ?? "").then(render);
+  });
+  document.getElementById("add-source")?.addEventListener("keydown", (event) => {
+    const keyboard = event as KeyboardEvent;
+    if (keyboard.key !== "Enter") return;
+    const input = event.target as HTMLInputElement;
+    void addSourceView.fetch(input.value).then(render);
+  });
+  document.getElementById("add-run")?.addEventListener("click", () => {
+    void addSourceView.add().then(render);
+  });
+  root.querySelectorAll<HTMLInputElement>("input[data-add-check]").forEach((box) => {
+    box.addEventListener("change", () => {
+      addSourceView.toggle(box.dataset.addCheck ?? "");
+      render();
+    });
   });
   document.getElementById("import-dry-run")?.addEventListener("click", () => {
     void importView.load().then(render);

@@ -189,7 +189,7 @@ ACCEPT: matches Pe44mF8_65 and rRCzvZxLHc: source input with Fetch, found and al
 VERIFY: local git repo fixture with two skills, one conflicting; fetch lists both, add copies only the selected one, library only, nothing attached; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T04, P0-T03. FILES: src/views/add-source.ts, src/engine.ts. SCOPE: M.
 
-### [ ] P3-T04 Custom agent paths screen
+### [x] P3-T04 Custom agent paths screen
 ACCEPT: matches RNOAs_mUMu and ql6KKKAFFa: two root groups with add and remove rows, dashed inputs, validation messages for absolute, tilde, and parent paths, Save calls P1-T05, Show config opens the file, ignored count in the status bar.
 VERIFY: add a valid relative root, save, relaunch, confirm it persists and scan reads it; add an absolute path and confirm rejection before save; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T05, P0-T03. FILES: src/views/paths.ts, src/engine.ts. SCOPE: M.

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "mcp" | "agents" | "versions" | "usage";
+export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "add-source" | "paths" | "mcp" | "agents" | "versions" | "usage";
 
 export type Skill = {
   name: string;
@@ -164,7 +164,7 @@ export const state: State = {
   scope: localStorage.getItem("skilldeck-scope") ?? "global",
   profileDetail: false,
   notice: "",
-  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", mcp: "", agents: "", versions: "", usage: "" },
+  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", "add-source": "", paths: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
 export const root = document.getElementById("app")!;
@@ -265,6 +265,24 @@ export async function saveProfile(input: ProfileInput): Promise<ProfileSave> {
   for (const skill of input.project ?? []) args.push("--project", skill);
   for (const server of input.mcp ?? []) args.push("--mcp", server);
   return JSON.parse(await engine(args)) as ProfileSave;
+}
+
+export type ConfigWrite = { scope: string; entry: string; change: string; path: string };
+
+export type ConfigData = {
+  path: string;
+  global: string[];
+  project: string[];
+  problems: string[];
+  write?: ConfigWrite;
+};
+
+export async function configRead(): Promise<ConfigData> {
+  return JSON.parse(await engine(["config", "--json"])) as ConfigData;
+}
+
+export async function configWrite(action: "add" | "remove", scope: "global" | "project", entry: string): Promise<ConfigData> {
+  return JSON.parse(await engine(["config", action, scope, entry, "--json"])) as ConfigData;
 }
 
 export type Repo = {

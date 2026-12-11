@@ -122,12 +122,13 @@ export function render(): string {
     <div class="insp-actions">
       <button class="pill" id="add-agent-root">Add another agent</button>
       <button class="pill" id="open-skill-folder" data-path="${esc(target)}">Open folder</button>
+      <button class="pill" id="open-import">Import</button>
     </div>
     <div class="spacer"></div>
     <button class="pill" id="favorite" style="justify-content:center">${selected.favorite ? "Remove favorite" : "Mark favorite"}</button>`
     : `<p class="hint">Select a skill to inspect it.</p>`;
 
-  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags, owners" value="${esc(state.query)}"><kbd>/</kbd></label><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div><button class="pill" id="open-import">Import</button></div>
+  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags, owners" value="${esc(state.query)}"><kbd>/</kbd></label><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>
     <div class="stats">
       <div class="stat"><span class="label">catalog cost</span><span class="value">${human(catalog)}</span><span class="hint">tokens per session start</span></div>
       <div class="stat"><span class="label">mcp schemas</span><span class="value">${human(mcpTokens)}</span><span class="hint">${mcpOn} of ${state.mcp.length} servers on</span></div>
