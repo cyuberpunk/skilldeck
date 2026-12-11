@@ -7,6 +7,13 @@ actually off).
 All paths are injectable (home=...) so tests never touch the real ~.
 
 JSON shapes (stable; the desktop parses these):
+  scan --json: array with one object per skill. bytes is the SKILL.md size;
+    bodyBytes is the total size of every regular file inside the skill folder,
+    symlinks and files resolving outside it skipped, 0 when the folder cannot
+    be read.
+  attach|detach --json: one object {name, root, actions}. root is the relative
+    agent root that was changed, or null when every root of the scope was
+    visited; actions are the same lines the text output prints.
   import [--dry-run] --json: array with one object per agent folder, always
     {name, dir, scope, action, conflict, reason}.
     name: skill folder name, dir: the agent folder it came from,
@@ -153,6 +160,37 @@ def _skill_desc_bytes(path: Path) -> int:
     return f.stat().st_size if f.is_file() else 0
 
 
+def _folder_bytes(path: Path) -> int:
+    """Total size of the regular files under one skill folder.
+
+    Symlinks are skipped because their content is not inside this folder, and a
+    file whose real path leaves the folder is not part of this skill. A folder
+    that cannot be read contributes 0 instead of failing the scan.
+    """
+    try:
+        root = os.path.realpath(path)
+        if not (path / "SKILL.md").is_file() or not os.path.isdir(root):
+            return 0
+        total = 0
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if not os.path.islink(os.path.join(dirpath, d))]
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                try:
+                    if os.path.islink(full):
+                        continue
+                    real = os.path.realpath(full)
+                    if not real.startswith(root + os.sep):
+                        continue
+                    total += os.stat(real).st_size
+                except OSError:
+                    continue
+        return total
+    except OSError:
+        return 0
+
+
 def _is_link_to(link: Path, target: Path) -> bool:
     return link.is_symlink() and os.path.realpath(link) == os.path.realpath(target)
 
@@ -209,8 +247,18 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
     def row(name: str) -> dict:
         return rows.setdefault(name, {"name": name, "global": [], "project": [],
                                       "pool": False, "archived": False,
-                                      "library": False, "bytes": 0, "links": {},
+                                      "library": False, "bytes": 0,
+                                      "bodyBytes": 0, "links": {},
                                       "dangling": []})
+
+    bodies: dict[str, int] = {}
+
+    def body_bytes(p: Path) -> int:
+        # A link and the library folder it points at are the same tree.
+        key = os.path.realpath(p)
+        if key not in bodies:
+            bodies[key] = _folder_bytes(p)
+        return bodies[key]
 
     lib = library_root(home)
     if lib.is_dir():
@@ -220,6 +268,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
             r = row(p.name)
             r["library"] = (p / "SKILL.md").is_file()
             r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
+            r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
     for t in global_targets(home):
         d = home / t
@@ -236,6 +285,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 r["global"].append(t)
                 r["links"][t] = "link" if p.is_symlink() else "dir"
                 r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
+                r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
     if repo:
         for t in project_targets(repo, home):
@@ -253,6 +303,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 if p.is_dir() and t not in r["project"]:
                     r["project"].append(t)
                     r["links"][t] = "link" if p.is_symlink() else "dir"
+                    r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
     for name in list(rows):
         if (home / POOL / name).is_dir():
@@ -512,13 +563,25 @@ DEFAULT_PROJECT_TARGETS = [".agents/skills", ".claude/skills"]
 
 
 
-def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False) -> list[str]:
+def _root_only(root: str, known: list[str]) -> list[str]:
+    """One known agent root named on the command line, or an error naming them all."""
+    clean = _clean_root(root)
+    if clean is None:
+        raise SystemExit(f"invalid root: {root}")
+    if clean not in known:
+        raise SystemExit(f"unknown root: {clean}; known roots: {', '.join(known)}")
+    return [clean]
+
+
+def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False,
+           root: str | None = None) -> list[str]:
     validate_name(name, "skill")
     src = library_root(home) / name
     if not src.is_dir():
         raise SystemExit(f"not in library: {src}")
     done = []
-    for t in project_targets(repo, home):
+    known = project_targets(repo, home)
+    for t in (_root_only(root, known) if root is not None else known):
         dst_dir = repo / t
         dst_dir.mkdir(parents=True, exist_ok=True)
         dst = dst_dir / name
@@ -537,11 +600,14 @@ def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False) -> li
     return done
 
 
-def detach(home: Path, name: str, repo: Path) -> list[str]:
+def detach(home: Path, name: str, repo: Path, root: str | None = None) -> list[str]:
     validate_name(name, "skill")
     src = library_root(home) / name
     done = []
-    for t in project_targets(repo):
+    # Without a root this keeps the old target list exactly; a named root is
+    # checked against the roots this home and repo actually resolve to.
+    known = project_targets(repo, home) if root is not None else project_targets(repo)
+    for t in (_root_only(root, known) if root is not None else known):
         dst = repo / t / name
         if dst.is_symlink() and (_is_link_to(dst, src) or not dst.exists()):
             dst.unlink()
@@ -1802,6 +1868,9 @@ def main(argv=None) -> int:
         p = sub.add_parser(c)
         p.add_argument("name")
         p.add_argument("repo", nargs="?", default=".")
+        p.add_argument("--root", default=None,
+                       help="change only this known relative agent root")
+        p.add_argument("--json", action="store_true", dest="json")
     g = sub.add_parser("global")
     g.add_argument("name")
     g.add_argument("state", choices=["on", "off"])
@@ -1911,10 +1980,18 @@ def main(argv=None) -> int:
             for r in rows:
                 print(f"{r['scope']:<9} {r['name']:<32} {r['bytes']:>7}B  "
                       f"global={len(r['global'])} project={len(r['project'])}")
-    elif a.cmd == "attach":
-        print("\n".join(attach(home, a.name, Path(a.repo).resolve())))
-    elif a.cmd == "detach":
-        print("\n".join(detach(home, a.name, Path(a.repo).resolve())))
+    elif a.cmd in ("attach", "detach"):
+        repo = Path(a.repo).resolve()
+        fn = attach if a.cmd == "attach" else detach
+        done = fn(home, a.name, repo, root=a.root)
+        if a.json:
+            # root is null for the all-root mode, so the app can tell which
+            # change it asked for without parsing the action lines.
+            root = _clean_root(a.root) if a.root is not None else None
+            print(json.dumps({"name": a.name, "root": root, "actions": done},
+                             indent=2))
+        else:
+            print("\n".join(done))
     elif a.cmd == "global":
         print("\n".join(set_global(home, a.name, a.state == "on")))
     elif a.cmd == "archive":

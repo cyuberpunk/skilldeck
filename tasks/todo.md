@@ -93,7 +93,7 @@ VERIFY: test_skill_manager.py usage block; real run on real transcripts; make te
 DEPS: none. FILES: skill_manager.py, test_skill_manager.py. SCOPE: M.
 FIXED ALONGSIDE: perRepo was empty because DSH writes cwd on the record, not under data. Cache version bumped to 3.
 
-### [ ] P1-T09 Skill body bytes and per root links
+### [x] P1-T09 Skill body bytes and per root links
 ACCEPT: scan --json rows gain bodyBytes (sum of every regular file in the skill folder); attach and detach accept --root <relative root> to change one agent root only, unknown roots fail by naming the known ones, and the no flag path is unchanged.
 VERIFY: temp home suites for scan and targets; make test; make check-constraints; real scan row showing bytes next to bodyBytes.
 DEPS: none. FILES: skill_manager.py, engine test suites. SCOPE: M.

@@ -169,6 +169,38 @@ def usage_tests(tmp: Path):
     assert ofacts["usageHits"] == 0, ofacts
 
 
+def body_bytes_tests(tmp: Path):
+    """bodyBytes sums the whole skill folder; bytes stays the SKILL.md size."""
+    home = tmp / "bytes-home"
+    alpha = home / sm.LIBRARY / "alpha"
+    (alpha / "assets/nested").mkdir(parents=True)
+    (alpha / "SKILL.md").write_text("---\nname: alpha\ndescription: d\n---\nbody\n")
+    (alpha / "assets/nested/notes.md").write_text("n" * 11)
+    (alpha / "run.sh").write_text("r" * 7)
+    # a linked file and a linked folder both point outside the skill, so neither
+    # is part of its size, and the folder's own directory entry is not a file
+    outside = tmp / "outside.bin"
+    outside.write_text("o" * 40)
+    os.symlink(outside, alpha / "linked.bin")
+    os.symlink(tmp, alpha / "linked-dir")
+
+    skill_md = (alpha / "SKILL.md").stat().st_size
+    expected = skill_md + 11 + 7
+    row = {r["name"]: r for r in sm.scan(home)}["alpha"]
+    assert row["bytes"] == skill_md, row
+    assert row["bodyBytes"] == expected, row
+    assert row["bodyBytes"] > row["bytes"], row
+    assert sm._folder_bytes(alpha) == expected
+
+    # a missing folder is 0, and the scan still returns every row it found
+    assert sm._folder_bytes(home / "not-a-skill") == 0
+    (home / ".dsh/skills").mkdir(parents=True)
+    os.symlink(home / "gone", home / ".dsh/skills/ghost")
+    rows = {r["name"]: r for r in sm.scan(home)}
+    assert rows["ghost"]["bodyBytes"] == 0, rows["ghost"]
+    assert rows["alpha"]["bodyBytes"] == expected, rows["alpha"]
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "home"
@@ -360,6 +392,7 @@ def run():
         os.symlink(home / "nowhere", home / ".dsh/skills/ghost")
         assert any("ghost" in p for p in sm.audit(home))
 
+        body_bytes_tests(Path(tmp))
         usage_tests(Path(tmp))
     print("ok: all skill_manager tests passed")
 
