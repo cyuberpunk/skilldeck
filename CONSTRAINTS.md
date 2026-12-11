@@ -31,7 +31,7 @@ All commands run from the repo root. The fast gate is the only one that must sta
 | Secrets | No leaked credential | `gitleaks git --redact --no-banner .` | every task end, CI Secret Scan | clean |
 | Release shape | Archive contains engine/ and the binary; formula installs the engine | `goreleaser release --snapshot --clean --skip=publish` then `tar tzf dist/skilldeck_darwin_arm64.tar.gz` | before a release, or by hand when the config changes | last checked pass at v0.4.4 |
 | Desktop build | Frontend builds for production | `pnpm -C apps/desktop build` | every desktop task end, CI Desktop Build | pass, 44 KB dist |
-| Token drift | tokens.css matches the Doop canvas export; a changed existing token needs `--accept` | `sh scripts/sync-doop-tokens.sh --check` | before a styles change, and when the canvas tokens move | drift open: missing --color-brand pair, light block differs from the canvas, owner decision pending |
+| Token drift | tokens.css matches the Doop canvas export; a changed existing token needs `--accept` | `sh scripts/sync-doop-tokens.sh --check` | before a styles change, and when the canvas tokens move | pass |
 
 Numbers that are stated but not yet machine checked, so they stay in review:
 

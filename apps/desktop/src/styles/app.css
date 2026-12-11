@@ -15,7 +15,7 @@ body {
   background: var(--color-surface);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand-mark { width: 22px; height: 22px; display: block; color: var(--color-accent); }
+.brand-mark { width: 22px; height: 22px; display: block; color: var(--color-brand); }
 .brand-svg { display: block; width: 100%; height: 100%; }
 .brand-name { font: 600 var(--text-md)/1 var(--font-ui); letter-spacing: -0.01em; }
 .ctx { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-raised); font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-dim); }

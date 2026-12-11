@@ -43,22 +43,22 @@ All values are CSS custom properties on the canvas and in apps/desktop/src/style
 | --color-ink | #E9EEF6 | #15181E | Primary text |
 | --color-ink-dim | #B6C0CF | #404A59 | Secondary text |
 | --color-ink-faint | #8A94A6 | #6C7686 | Labels, hints, units |
-| --color-accent | #E9B44C | #E9B44C | Selection, primary button, favourite |
-| --color-accent-soft | #3A2E15 | #F4EFE5 | Accent wash behind active chips |
+| --color-accent | #E9B44C | #9A6A12 | Selection, primary button, favourite |
+| --color-accent-soft | #3A2E15 | #F7E9C9 | Accent wash behind active chips |
 | --color-success | #7FD1AE | #1C7A57 | Connected, current, on |
 | --color-danger | #E5797A | #B23B38 | Conflict, broken, destructive |
 | --color-info | #8FB0E0 | #3A6AA8 | Informational scope |
 | --color-scope-both | same as success | same as success | Scope both |
 | --color-scope-global | same as info | same as info | Scope global |
-| --color-scope-project | #E9B44C | #8F6A2C | Scope project |
+| --color-scope-project | #9A6A12 | Scope project |
 | --color-scope-pool | #C3A6E8 | #6C4B9C | Scope pool |
 | --color-scope-off | #6E7A8C | #79828F | Scope off, symlink |
 | --color-scope-broken | same as danger | same as danger | Broken links |
-| --color-on-accent | #1A1403 | #1A1403 | Text on amber |
+| --color-on-accent | #1A1403 | #FFFFFF | Text on amber |
 | --color-brand | #E9B44C | #E9B44C | Brand mark fill |
 | --color-on-brand | #1A1403 | #1A1403 | Knocked out mark detail |
 
-Owner decision: the light accent is identical to the dark accent. The intended consequence is that amber text on white (for example the agent names in a path header, the active filter chip label, and the favourite star) sits around 2:1 contrast. Contrast is acceptable for large or icon use and weak for small text. If small amber text must be readable, add a separate --color-accent-ink token that stays dark in light mode; that is an open item, not an approved change.
+Owner decision 2026-12-12: light mode uses a darker amber so small amber text stays readable on white. Accent and scope project are #9A6A12, the accent wash is #F7E9C9, and on-accent is #FFFFFF. The canvas carries these values and the earlier identical-accent decision is retired, so no --color-accent-ink token is needed. The brand mark keeps #E9B44C in both themes; it is a filled tile rather than text, so it stays vivid on the light chrome.
 
 ### 3.2 Radius, spacing, type
 

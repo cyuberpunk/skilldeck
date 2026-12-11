@@ -33,7 +33,7 @@ ACCEPT: theme toggle writes data-doop-theme and localStorage; restored on launch
 VERIFY: launch, toggle theme on each view, quit, relaunch and confirm the theme persisted; pnpm check; cargo check.
 DEPS: P0-T03. FILES: src/app.ts, styles/app.css, src-tauri/tauri.conf.json. SCOPE: S.
 
-### [ ] P0-T05 Tokens sync script and drift check
+### [x] P0-T05 Tokens sync script and drift check
 ACCEPT: scripts/sync-doop-tokens.sh writes tokens.css from the Doop CSS export URL or a saved file, fails when the file would change unexpectedly; tokens.css has a header naming its source and date.
 VERIFY: run the script against the current canvas export, confirm no diff; introduce a fake diff in a temp copy and confirm the check fails; make check-constraints.
 DEPS: P0-T01. FILES: scripts/sync-doop-tokens.sh, src/styles/tokens.css, CONSTRAINTS.md row. SCOPE: S.
