@@ -240,6 +240,25 @@ export async function duplicateProfile(name: string, newName: string): Promise<v
   await engine(["profile", "duplicate", name, newName, "--json"]);
 }
 
+export type ProfileSave = { profile: string; path: string; created: boolean };
+
+export type ProfileInput = {
+  name: string;
+  description?: string;
+  global?: string[];
+  project?: string[];
+  mcp?: string[];
+};
+
+export async function saveProfile(input: ProfileInput): Promise<ProfileSave> {
+  const args = ["profile", "save", input.name, "--json"];
+  if (input.description) args.push("--description", input.description);
+  for (const skill of input.global ?? []) args.push("--global", skill);
+  for (const skill of input.project ?? []) args.push("--project", skill);
+  for (const server of input.mcp ?? []) args.push("--mcp", server);
+  return JSON.parse(await engine(args)) as ProfileSave;
+}
+
 export async function loadProfiles(): Promise<void> {
   const map = JSON.parse(await engine(["profiles", "--json"])) as Record<string, Profile>;
   state.profiles = Object.values(map).sort((a, b) => a.name.localeCompare(b.name));

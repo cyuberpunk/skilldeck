@@ -81,6 +81,23 @@ ACCEPT: mcp on|off <name> --json returns {name, enabled, changed, note} where no
 VERIFY: test_mcp_toggle.py asserts the shape and that toggle twice returns changed false; make test.
 DEPS: none. FILES: skill_manager.py, test_mcp_toggle.py. SCOPE: XS.
 
+### [x] P1-T07 MCP detail fields
+ACCEPT: mcp list --json keeps its five keys and adds endpoint (command line for stdio, url for http), toolNames (first five stored), lastUsed (stored value or null). No write path change.
+VERIFY: test_mcp_toggle.py extended; real run shows the keys on stdio and http rows; make test.
+DEPS: none. FILES: skill_manager.py, test_mcp_toggle.py. SCOPE: S.
+NOTE: the store never persists tool names or a last used stamp, so both read empty until it does.
+
+### [x] P1-T08 Usage depth for the desktop screen
+ACCEPT: usage --json keeps counts, perRepo, note, skippedFiles, skippedLines and adds totals, days (capped 120, newest first), sessions with transcript path, and topSkills (first 10). Tokens and cache reads come from the transcript records, never estimated.
+VERIFY: test_skill_manager.py usage block; real run on real transcripts; make test; make check-constraints.
+DEPS: none. FILES: skill_manager.py, test_skill_manager.py. SCOPE: M.
+FIXED ALONGSIDE: perRepo was empty because DSH writes cwd on the record, not under data. Cache version bumped to 3.
+
+### [ ] P1-T09 Skill body bytes and per root links
+ACCEPT: scan --json rows gain bodyBytes (sum of every regular file in the skill folder); attach and detach accept --root <relative root> to change one agent root only, unknown roots fail by naming the known ones, and the no flag path is unchanged.
+VERIFY: temp home suites for scan and targets; make test; make check-constraints; real scan row showing bytes next to bodyBytes.
+DEPS: none. FILES: skill_manager.py, engine test suites. SCOPE: M.
+
 ## Checkpoint P1 (human review)
 - [ ] Fifteen engine suites green, no skipped tests
 - [ ] Every JSON shape the desktop consumes has a test
