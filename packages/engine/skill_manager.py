@@ -577,6 +577,36 @@ def validate_profile(home: Path, prof: dict) -> None:
         raise SystemExit(f"profile {prof['name']} repeats: " + ", ".join(sorted(dupes)))
 
 
+def profile_save(home: Path, name: str, description: str = "",
+                 global_: list[str] | None = None,
+                 project: list[str] | None = None,
+                 mcp: list[str] | None = None) -> dict:
+    """Create or overwrite one profile file, atomically with mode 0600."""
+    validate_name(name, "profile")
+    prof = {"name": name, "description": description,
+            "global": list(global_ or []), "project": list(project or []),
+            "mcp": sorted(set(mcp or []))}
+    validate_profile(home, prof)
+    for server in prof["mcp"]:
+        validate_name(server, "mcp")
+    p = profiles_dir(home) / f"{name}.json"
+    created = not p.is_file()
+    _atomic_write(p, json.dumps(prof, indent=2) + "\n", mode=0o600)
+    return {"profile": name, "path": str(p), "created": created}
+
+
+def profile_duplicate(home: Path, name: str, new_name: str) -> dict:
+    """Copy a profile under a new name; the source stays untouched."""
+    prof = load_profile(home, name)
+    validate_name(new_name, "profile")
+    p = profiles_dir(home) / f"{new_name}.json"
+    if p.exists():
+        raise SystemExit(f"profile already exists: {new_name}")
+    prof["name"] = new_name
+    _atomic_write(p, json.dumps(prof, indent=2) + "\n", mode=0o600)
+    return {"profile": new_name, "from": name, "path": str(p), "created": True}
+
+
 def wl_add(home: Path, kind: str, name: str) -> list[str]:
     """Whitelist entries always load, whatever profile is active."""
     validate_name(name, kind)
@@ -1383,9 +1413,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("profiles")
     p.add_argument("--json", action="store_true", dest="json")
     p = sub.add_parser("profile")
-    p.add_argument("name")
+    p.add_argument("args", nargs="*", metavar="name",
+                   help="name to apply, or save|apply|duplicate followed by names")
     p.add_argument("--repo", default=None)
     p.add_argument("--no-global", action="store_true")
+    p.add_argument("--description", default="")
+    p.add_argument("--global", action="append", default=[], dest="globals")
+    p.add_argument("--project", action="append", default=[], dest="projects")
+    p.add_argument("--mcp", action="append", default=[], dest="mcps")
     p.add_argument("--json", action="store_true", dest="json")
 
     u = sub.add_parser("usage")
@@ -1543,10 +1578,44 @@ def main(argv=None) -> int:
                 mark = "*" if st["profiles"].get("active") == n else " "
                 print(f"{mark} {n:<12} global={len(prof['global']):>2} project={len(prof['project']):>2} mcp={len(prof['mcp'])}  {prof.get('description', '')}")
     elif a.cmd == "profile":
-        repo = Path(a.repo).resolve() if a.repo else None
-        done = profile_apply(home, a.name, repo, not a.no_global)
-        print(json.dumps({"profile": a.name, "repo": str(repo) if repo else None,
-                          "actions": done}, indent=2) if a.json else "\n".join(done))
+        rest = list(a.args)
+        verb = rest[0] if rest and rest[0] in ("save", "apply", "duplicate") else "apply"
+        explicit = verb == "apply" and rest[:1] == ["apply"]
+        if verb != "apply" or explicit:
+            rest = rest[1:]
+        if verb == "save":
+            if len(rest) != 1:
+                raise SystemExit("profile save needs a name")
+            saved = profile_save(home, rest[0], a.description, a.globals,
+                                 a.projects, a.mcps)
+            print(json.dumps(saved, indent=2) if a.json else
+                  f"{'saved' if saved['created'] else 'updated'} profile "
+                  f"{saved['profile']} -> {saved['path']}")
+        elif verb == "duplicate":
+            if len(rest) != 2:
+                raise SystemExit("profile duplicate needs a source name and a new name")
+            dup = profile_duplicate(home, rest[0], rest[1])
+            print(json.dumps(dup, indent=2) if a.json else
+                  f"duplicated profile {dup['from']} -> {dup['profile']} ({dup['path']})")
+        else:
+            if len(rest) != 1:
+                raise SystemExit("profile needs a name")
+            # "profile apply" means this repo; bare "profile <name>" keeps no repo
+            # so existing callers do not start writing project links by surprise.
+            repo = Path(a.repo).resolve() if a.repo else (
+                Path.cwd().resolve() if explicit else None)
+            done = profile_apply(home, rest[0], repo, not a.no_global)
+            warning = None
+            if not a.no_global:
+                warning = ("global links changed: every repo now loads this "
+                           "profile's global skills")
+            if a.json:
+                print(json.dumps({"profile": rest[0],
+                                  "repo": str(repo) if repo else None,
+                                  "active": load_state(home)["profiles"]["active"],
+                                  "actions": done, "warning": warning}, indent=2))
+            else:
+                print("\n".join(done + ([warning] if warning else [])))
     elif a.cmd == "usage":
         repo = Path(a.repo).resolve() if a.repo else None
         res = usage_scan(home, a.since, repo)

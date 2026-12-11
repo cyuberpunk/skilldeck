@@ -56,7 +56,7 @@ ACCEPT: python3 packages/engine/skill_manager.py repos --json returns [{path, na
 VERIFY: new packages/engine/test_repos.py covers empty state, one repo, missing directory, duplicate repo names; make test; the JSON feeds the repo switcher.
 DEPS: none. FILES: packages/engine/skill_manager.py, test_repos.py, Makefile, .github/workflows/ci.yml. SCOPE: M.
 
-### [ ] P1-T02 Engine profile save, apply, duplicate
+### [x] P1-T02 Engine profile save, apply, duplicate
 ACCEPT: profile save accepts name, description, selected skills split global and project, and mcp list, validates the name with the existing rules, writes 0600 atomically to ~/.agents/skill-profiles/<name>.json; profile apply writes profile.global into the global roots for every repo and profile.project into the current repo roots, records the active profile for the repo in state, and returns a warning that global links changed; profile duplicate copies under a new name. All three support --json.
 VERIFY: packages/engine/test_profiles_write.py covers create, update, invalid name, duplicate name, apply for a repo, and that applying never deletes library skills; make test.
 DEPS: none. FILES: skill_manager.py, test_profiles_write.py, Makefile, CI. SCOPE: M. DECISION: apply both lists, global first, with the confirmation warning in the JSON result.
