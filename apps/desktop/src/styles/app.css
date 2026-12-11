@@ -94,3 +94,46 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .status kbd { font: 400 var(--text-label)/1 var(--font-mono); color: var(--color-ink-dim); border: 1px solid var(--color-line); border-radius: 4px; padding: 3px 5px; margin-right: 5px; }
 .empty { padding: 48px 24px; text-align: center; color: var(--color-ink-faint); font: 400 var(--text-sm)/1.5 var(--font-ui); }
 [data-theme="light"] body { background: #F4F5F7; }
+/* MCP */
+.mcp-head { display: grid; grid-template-columns: 1fr 96px 84px 72px 46px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
+.mcp-head span:nth-child(3), .mcp-head span:nth-child(4) { text-align: right; }
+.server { display: grid; grid-template-columns: 1fr 96px 84px 72px 46px; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
+.server:hover { background: var(--color-raised); }
+.server[data-selected="true"] { background: var(--color-raised); }
+.server[data-off="true"] .sname { color: var(--color-ink-dim); }
+.server .strans { font: 400 var(--text-label)/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--color-ink-faint); }
+.server .stools, .server .scost { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); text-align: right; }
+.toggle { width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--color-line-strong); background: var(--color-overlay); position: relative; padding: 0; cursor: pointer; justify-self: end; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--color-ink-faint); transition: left 120ms ease, background 120ms ease; }
+.toggle[data-on="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
+.toggle[data-on="true"]::after { left: 20px; background: var(--color-accent); }
+
+/* Agents */
+.agent-head { display: grid; grid-template-columns: 1fr 96px 84px 72px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
+.agent-head span:nth-child(3), .agent-head span:nth-child(4) { text-align: right; }
+.agent { display: grid; grid-template-columns: 1fr 96px 84px 72px; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 500 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
+.agent:hover { background: var(--color-raised); }
+.agent[data-selected="true"] { background: var(--color-raised); }
+.agent .kind { font: 400 var(--text-label)/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--color-ink-faint); }
+.agent .skills, .agent .mcp { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); text-align: right; }
+
+/* Versions */
+.ver-head { display: grid; grid-template-columns: 1fr 220px 160px 96px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
+.ver-head span:nth-child(4) { text-align: right; }
+.ver { display: grid; grid-template-columns: 1fr 220px 160px 96px; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 26px; border-radius: 8px; border: 0; background: none; color: var(--color-ink); font: 500 var(--text-base)/1 var(--font-ui); text-align: left; cursor: pointer; width: 100%; }
+.ver:hover { background: var(--color-raised); }
+.ver[data-selected="true"] { background: var(--color-raised); }
+.ver .src, .ver .change { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state { justify-self: end; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; border: 1px solid transparent; }
+.state[data-state="outdated"] { color: var(--color-accent); border-color: color-mix(in srgb, var(--color-accent) 38%, transparent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+.state[data-state="current"] { color: var(--color-success); border-color: color-mix(in srgb, var(--color-success) 32%, transparent); background: color-mix(in srgb, var(--color-success) 10%, transparent); }
+.state[data-state="local-only"], .state[data-state="unpinned"] { color: var(--color-ink-faint); border-color: var(--color-line-strong); }
+
+/* Usage */
+.use-head { display: grid; grid-template-columns: 1fr 96px 90px 90px; align-items: center; gap: 10px; height: 40px; margin: 0 8px; padding: 0 10px 0 26px; border-bottom: 1px solid var(--color-line); font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-ink-faint); }
+.use-head span:nth-child(2), .use-head span:nth-child(3), .use-head span:nth-child(4) { text-align: right; }
+.use { display: grid; grid-template-columns: 1fr 96px 90px 90px; align-items: center; gap: 10px; height: 38px; padding: 0 10px 0 26px; border-radius: 8px; font: 400 var(--text-base)/1 var(--font-ui); }
+.use .calls { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-dim); text-align: right; }
+.use .share { text-align: right; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
+.bar { height: 6px; border-radius: 3px; background: var(--color-accent-soft); position: relative; overflow: hidden; margin-right: 10px; }
+.bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--color-accent); }

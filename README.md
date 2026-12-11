@@ -940,6 +940,11 @@ moon run :install     # make install
 design: the same tokens, the same three panes, dark and light. It reads and
 writes through the Python engine, so it never touches symlinks itself.
 
+Five views: **Skills** (favorite, inspect, filter), **MCP** (toggle a server,
+see its schema cost), **Agents** (detected agents and the roots they read), **Versions**
+(upstream status per skill) and **Usage** (calls per skill from session transcripts).
+Numbers 1 to 5 switch, r reloads, f stars the selected skill.
+
 ```bash
 # once, from the repo root
 pnpm install --ignore-scripts   # esbuild ships a platform binary, no postinstall needed
