@@ -114,7 +114,7 @@ ACCEPT: matches Dp7OO7x58S and qaKYKLO50I: four tiles, table with agent, kind, s
 VERIFY: copy path reaches the clipboard; open dir opens Finder on a temp home; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03. FILES: src/views/agents.ts, src/engine.ts, src-tauri/src/lib.rs. SCOPE: M.
 
-### [ ] P2-T06 Versions slice
+### [x] P2-T06 Versions slice
 ACCEPT: matches 0mwiHPawOZ and uUCuMkG-AV: four tiles, groups updates, up to date, pinned, state pills, change column, inspector with commits, checked time, changed files with line deltas, Update and Pin actions wired to P1-T03. Update asks for confirmation and shows the dry-run diff first.
 VERIFY: pin and unpin a skill on a temp home; update dry run shows files; no network call in the default test path; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03, P1-T03. FILES: src/views/versions.ts, src/engine.ts. SCOPE: M.

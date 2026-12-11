@@ -165,6 +165,18 @@ function wire(): void {
     const name = (document.getElementById("favourite-toggle") as HTMLElement).dataset.name ?? "";
     void favourites.toggleFavorite(name).then(render);
   });
+  document.getElementById("preview-update")?.addEventListener("click", () => {
+    const name = (document.getElementById("preview-update") as HTMLElement).dataset.name ?? "";
+    void versions.previewUpdate(name).then(render);
+  });
+  document.getElementById("apply-update")?.addEventListener("click", () => {
+    const name = (document.getElementById("apply-update") as HTMLElement).dataset.name ?? "";
+    void versions.applyUpdate(name).then(render);
+  });
+  document.getElementById("pin-version")?.addEventListener("click", () => {
+    const name = (document.getElementById("pin-version") as HTMLElement).dataset.name ?? "";
+    void versions.pin(name).then(render);
+  });
   const tagInput = document.getElementById("tag-input") as HTMLInputElement | null;
   tagInput?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;

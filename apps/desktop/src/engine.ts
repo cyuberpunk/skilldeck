@@ -52,6 +52,27 @@ export type VersionsData = {
   items: Record<string, VersionItem>;
 };
 
+export type VersionDiff = {
+  name: string;
+  source: string;
+  dryRun: boolean;
+  fromSha: string;
+  toSha: string;
+  changed: string[];
+  backup: string | null;
+  updated: boolean;
+};
+
+export type VersionPin = {
+  name: string;
+  source: string;
+  dryRun: boolean;
+  sha: string;
+  previous: string | null;
+  changed: boolean;
+  recorded: boolean;
+};
+
 export type UsageData = {
   window: string;
   counts: Record<string, number>;
@@ -130,6 +151,18 @@ export async function loadVersions(): Promise<void> {
 
 export async function loadUsage(): Promise<void> {
   state.usage = JSON.parse(await engine(["usage", "--json"])) as UsageData;
+}
+
+export async function versionUpdate(name: string, dryRun: boolean): Promise<VersionDiff> {
+  const args = ["versions", "update", name, "--json"];
+  if (dryRun) args.splice(3, 0, "--dry-run");
+  return JSON.parse(await engine(args)) as VersionDiff;
+}
+
+export async function versionPin(name: string, dryRun = false): Promise<VersionPin> {
+  const args = ["versions", "pin", name, "--json"];
+  if (dryRun) args.splice(3, 0, "--dry-run");
+  return JSON.parse(await engine(args)) as VersionPin;
 }
 
 export async function loadProfiles(): Promise<void> {
