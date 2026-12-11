@@ -43,6 +43,7 @@ jobs:
           python3 engine/test_add.py
           python3 engine/test_favorites.py
           python3 engine/test_custom_paths.py
+          python3 engine/test_mcp_server.py
 
       - name: Go vet
         run: go vet ./...

@@ -419,6 +419,26 @@ does not attach anything: the skills show up as `off` until you attach them.
 
 ---
 
+## Use skilldeck from an agent (MCP)
+
+The engine can speak MCP over stdio, so an agent can read and change skill state
+itself. Point any MCP client at the engine and add `serve-mcp`:
+
+```json
+{
+  "mcpServers": {
+    "skilldeck": {
+      "command": "python3",
+      "args": ["/Users/you/.agents/library/skills/skill-manager-engine/skill_manager.py", "serve-mcp"]
+    }
+  }
+}
+```
+
+Tools it exposes: `scan_skills`, `attach_skill`, `detach_skill`, `set_favorite`,
+`check_versions`. Every call runs through the same engine as the TUI, so the two
+never disagree. Destructive operations stay out: nothing here deletes a skill.
+
 ## How to use skilldeck
 
 ### Activate a skill globally
