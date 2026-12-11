@@ -1145,6 +1145,142 @@ def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False)
     return done
 
 
+# ---------------------------------------------------------------- mcp server
+
+MCP_PROTOCOL = "2024-11-05"
+
+MCP_TOOLS = [
+    {
+        "name": "scan_skills",
+        "description": "List skills with their scope, favourite flag and roots.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo": {"type": "string", "description": "Repository path to include project links for."},
+                "scope": {"type": "string", "description": "Only return this scope."},
+            },
+        },
+    },
+    {
+        "name": "attach_skill",
+        "description": "Link a library skill into the agent folders of a repository.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "repo": {"type": "string"}},
+            "required": ["name", "repo"],
+        },
+    },
+    {
+        "name": "detach_skill",
+        "description": "Remove a skill from the agent folders of a repository. The library copy stays.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "repo": {"type": "string"}},
+            "required": ["name", "repo"],
+        },
+    },
+    {
+        "name": "set_favorite",
+        "description": "Star or unstar a skill.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "on": {"type": "boolean"}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "check_versions",
+        "description": "Report which skills have an upstream update available.",
+        "inputSchema": {"type": "object", "properties": {"refresh": {"type": "boolean"}}},
+    },
+]
+
+
+def mcp_call(home: Path, name: str, args: dict) -> list[str]:
+    """Run one tool call and return its report lines."""
+    if name == "scan_skills":
+        repo = Path(args["repo"]).expanduser() if args.get("repo") else None
+        rows = scan(home, repo)
+        if args.get("scope"):
+            rows = [r for r in rows if r["scope"] == args["scope"]]
+        keys = ("name", "scope", "favorite", "tags", "project", "global")
+        return [json.dumps([{k: r[k] for k in keys} for r in rows], indent=2)]
+    if name == "attach_skill":
+        return attach(home, str(args["name"]), Path(str(args["repo"])).expanduser())
+    if name == "detach_skill":
+        return detach(home, str(args["name"]), Path(str(args["repo"])).expanduser())
+    if name == "set_favorite":
+        return set_favorite(home, str(args["name"]), bool(args.get("on", True)))
+    if name == "check_versions":
+        return [json.dumps(mcp_versions(home, bool(args.get("refresh"))), indent=2)]
+    raise KeyError(name)
+
+
+def mcp_versions(home: Path, refresh: bool) -> list[dict]:
+    """Versions through the session helper, which caches results in state.json."""
+    from session import versions as session_versions  # type: ignore
+    return session_versions(home, load_state(home), refresh)
+
+
+def mcp_response(home: Path, req: dict) -> dict | None:
+    """Handle one JSON-RPC message. Returns a response, or None for notifications."""
+    method = req.get("method", "")
+    req_id = req.get("id")
+    if req_id is None:
+        return None
+    if method == "initialize":
+        params = req.get("params") or {}
+        result = {
+            "protocolVersion": params.get("protocolVersion") or MCP_PROTOCOL,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "skilldeck", "version": "1"},
+        }
+        return {"jsonrpc": "2.0", "id": req_id, "result": result}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+    if method == "tools/call":
+        params = req.get("params") or {}
+        name = params.get("name", "")
+        args = params.get("arguments") or {}
+        try:
+            lines = mcp_call(home, name, args)
+        except KeyError:
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "error": {"code": -32602, "message": "unknown tool: " + str(name)}}
+        except SystemExit as exc:
+            return {"jsonrpc": "2.0", "id": req_id,
+                    "result": {"content": [{"type": "text", "text": str(exc)}], "isError": True}}
+        text = "\n".join(lines) if lines else "ok"
+        return {"jsonrpc": "2.0", "id": req_id,
+                "result": {"content": [{"type": "text", "text": text}]}}
+    return {"jsonrpc": "2.0", "id": req_id,
+            "error": {"code": -32601, "message": "method not found: " + str(method)}}
+
+
+def serve_mcp(home: Path, stdin=None, stdout=None) -> int:
+    """Speak MCP over stdio: one JSON message per line, flushed as it is written."""
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except ValueError:
+            stdout.write(json.dumps({"jsonrpc": "2.0", "id": None,
+                                     "error": {"code": -32700, "message": "parse error"}}) + "\n")
+            stdout.flush()
+            continue
+        resp = mcp_response(home, req)
+        if resp is not None:
+            stdout.write(json.dumps(resp) + "\n")
+            stdout.flush()
+    return 0
+
+
 # ---------------------------------------------------------------- cli
 
 def main(argv=None) -> int:
@@ -1172,6 +1308,8 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
+
+    sub.add_parser("serve-mcp")
 
     cf = sub.add_parser("config")
     cf.add_argument("--json", action="store_true", dest="json")
@@ -1268,6 +1406,8 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "serve-mcp":
+        return serve_mcp(home)
     elif a.cmd == "config":
         cfg = custom_targets(home)
         problems = config_problems(home)
