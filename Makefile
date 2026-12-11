@@ -14,6 +14,7 @@ test:
 	python3 engine/test_import.py
 	python3 engine/test_add.py
 	python3 engine/test_favorites.py
+	python3 engine/test_custom_paths.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...
 
@@ -32,6 +33,7 @@ install: build
 	install -m 0600 engine/test_import.py $(ENGINE_DIR)/test_import.py
 	install -m 0600 engine/test_add.py $(ENGINE_DIR)/test_add.py
 	install -m 0600 engine/test_favorites.py $(ENGINE_DIR)/test_favorites.py
+	install -m 0600 engine/test_custom_paths.py $(ENGINE_DIR)/test_custom_paths.py
 
 clean:
 	rm -rf .gocache .gopath skilldeck

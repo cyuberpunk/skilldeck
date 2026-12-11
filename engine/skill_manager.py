@@ -196,7 +196,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
 
     if repo:
-        for t in project_targets(repo):
+        for t in project_targets(repo, home):
             d = repo / t
             if not d.is_dir():
                 continue
@@ -279,6 +279,68 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- custom paths
+
+SKILLDECK_CONFIG = ".config/skilldeck/agents.json"
+
+
+def _clean_root(value: str) -> str | None:
+    """A custom root must be relative and stay inside the home or the repo."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw or raw.startswith("~") or Path(raw).is_absolute():
+        return None
+    if ".." in Path(raw).parts:
+        return None
+    root = raw.strip("/")
+    return root or None
+
+
+def custom_targets(home: Path) -> dict:
+    """Extra skill roots from ~/.config/skilldeck/agents.json.
+
+    {"global": [".myskills/skills"], "project": [".myskills/skills"]}
+    Bad entries are dropped rather than raising, so one typo cannot break the
+    whole scan; config_problems() reports them for the CLI.
+    """
+    p = home / SKILLDECK_CONFIG
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {"global": [], "project": []}
+    out = {"global": [], "project": []}
+    for key in ("global", "project"):
+        values = data.get(key) or []
+        if isinstance(values, str):
+            values = [values]
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            root = _clean_root(value)
+            if root and root not in out[key]:
+                out[key].append(root)
+    return out
+
+
+def config_problems(home: Path) -> list[str]:
+    """Entries in agents.json that were ignored, so the CLI can say why."""
+    p = home / SKILLDECK_CONFIG
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return []
+    bad = []
+    for key in ("global", "project"):
+        values = data.get(key) or []
+        if not isinstance(values, list):
+            bad.append(f"{key}: not a list")
+            continue
+        for value in values:
+            if _clean_root(value) is None:
+                bad.append(f"{key}: ignored {value!r}")
+    return bad
+
 # ---------------------------------------------------------------- targets
 
 def _registry():
@@ -304,10 +366,13 @@ def global_targets(home: Path) -> list[str]:
         d = reg.home_of(row, home)
         if d is not None and d.is_dir():
             out.append(glob)
+    for root in custom_targets(home)["global"]:
+        if root not in out:
+            out.append(root)
     return out
 
 
-def project_targets(repo: Path) -> list[str]:
+def project_targets(repo: Path, home: Path | None = None) -> list[str]:
     """Project skill roots to write: the defaults, plus ones the repo already has."""
     reg = _registry()
     extra = []
@@ -322,6 +387,9 @@ def project_targets(repo: Path) -> list[str]:
     for p in extra:
         if (repo / p).is_dir() and p not in out:
             out.append(p)
+    for root in custom_targets(home or Path.home())["project"]:
+        if root not in out:
+            out.append(root)
     return out
 
 # ---------------------------------------------------------------- links
@@ -340,7 +408,7 @@ def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False) -> li
     if not src.is_dir():
         raise SystemExit(f"not in library: {src}")
     done = []
-    for t in project_targets(repo):
+    for t in project_targets(repo, home):
         dst_dir = repo / t
         dst_dir.mkdir(parents=True, exist_ok=True)
         dst = dst_dir / name
@@ -1018,7 +1086,7 @@ def import_existing(home: Path, repo: Path | None = None, dry_run: bool = False)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     roots: list[tuple[Path, str]] = [(home, t) for t in global_targets(home)]
     if repo:
-        roots += [(repo, t) for t in project_targets(repo)]
+        roots += [(repo, t) for t in project_targets(repo, home)]
 
     done: list[str] = []
     seen: set[str] = set()
@@ -1104,6 +1172,9 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
+
+    cf = sub.add_parser("config")
+    cf.add_argument("--json", action="store_true", dest="json")
 
     fv = sub.add_parser("favorite")
     fv.add_argument("name")
@@ -1197,6 +1268,18 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "config":
+        cfg = custom_targets(home)
+        problems = config_problems(home)
+        if a.json:
+            print(json.dumps({"path": str(home / SKILLDECK_CONFIG), **cfg, "problems": problems}, indent=2))
+        else:
+            print(f"config {home / SKILLDECK_CONFIG}")
+            for key in ("global", "project"):
+                values = ", ".join(cfg[key]) or "none"
+                print(f"  {key}: {values}")
+            for problem in problems:
+                print(f"  ignored: {problem}")
     elif a.cmd == "favorite":
         print("\n".join(set_favorite(home, a.name, a.state == "on")))
     elif a.cmd == "tag":
