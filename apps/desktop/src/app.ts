@@ -141,7 +141,7 @@ function render(): void {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
       <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
-      <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b> ${esc(scopeLabel())} <span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">${icon("angle-down", 14)}</span></button>
+      <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b>${state.scope === "global" ? "" : " " + esc(scopeLabel())}<span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">${icon("angle-down", 14)}</span></button>
       ${state.scopeOpen ? popover() : ""}
       <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
     </header>
@@ -430,6 +430,12 @@ function wire(): void {
   });
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
+  });
+  root.querySelectorAll<HTMLElement>("[data-prune]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!window.confirm("Remove every skill link whose target is gone? Healthy links and real folders are kept.")) return;
+      void skills.pruneBrokenLinks().then(render);
+    });
   });
   document.getElementById("save-add-root")?.addEventListener("click", () => {
     const field = document.getElementById("add-root") as HTMLInputElement | null;

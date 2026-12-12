@@ -1,5 +1,5 @@
 import type { Skill } from "../engine";
-import { adoptFolder, archiveSkill, attachSkill, cleanupSkill, copySkill, detachSkill, engine, loadArchived, loadSkills, openPath, purgeSkill, sortedSkills, state, unarchiveSkill } from "../engine";
+import { adoptFolder, archiveSkill, attachSkill, cleanupSkill, copySkill, detachSkill, engine, loadArchived, loadSkills, openPath, pruneLinks, purgeSkill, sortedSkills, state, unarchiveSkill } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
 import { icon, scopeIcon } from "../ui/icons";
@@ -20,32 +20,47 @@ function linkedRoots(skill: Skill): string[] {
   return [...new Set([...skill.project, ...skill.global])];
 }
 
-// Roots that exist for this skill's scope, whether or not the skill is in them.
+// Roots this skill could live in: the repositories agents use for a project skill,
+// the installed agents' global roots for a global one.
 function knownRoots(skill: Skill): string[] {
   const found = new Set<string>();
-  for (const other of state.skills) {
-    if (skill.scope !== "project") for (const root of other.global) found.add(root);
-    if (skill.scope === "project" || skill.scope === "both") for (const root of other.project) found.add(root);
-  }
+  const project = skill.scope === "project" || skill.scope === "both";
   for (const agent of state.agents) {
-    if (skill.scope !== "project" && agent.globalPath) found.add(agent.globalPath);
-    if ((skill.scope === "project" || skill.scope === "both") && agent.projectPath) found.add(agent.projectPath);
+    const root = project ? agent.projectPath : agent.globalPath;
+    if (root) found.add(root);
   }
   const linked = linkedRoots(skill);
   const rest = [...found].filter((root) => !linked.includes(root)).sort();
   return [...linked, ...rest];
 }
 
+// FOLDERS lists every root the skill could live in and how it lives there.
 function folderRow(skill: Skill, root: string): string {
   const linked = linkedRoots(skill).includes(root);
   const link = linked && skill.links?.[root] === "link";
   const glyph = link ? icon("link-circle", 12) : icon("folder", 12);
   const kind = linked ? (link ? "link" : "dir") : "off";
-  // Every root row keeps a live switch. A real folder reports what happened when
-  // the engine refuses to unlink it, instead of a control that cannot be pressed.
-  const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" data-link="${link}" aria-checked="${linked}"></button>`;
-  return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
+  return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span></div>`;
 }
+
+// ACTIVE IN lists every root that could carry the skill, with the switch.
+function activeRowFor(skill: Skill, root: string): string {
+  const linked = linkedRoots(skill).includes(root);
+  const link = linked && skill.links?.[root] === "link";
+  const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" data-link="${link}" aria-checked="${linked}"></button>`;
+  return `<div class="folder"><span class="p agent">${esc(rootLabel(root))}</span><span class="k root">${esc(root)}</span>${toggle}</div>`;
+}
+
+// The row reads as the agent that owns the root: claude, grok, devin. Agents share
+// .agents/skills, so a shared root falls back to its own folder name.
+function rootLabel(root: string): string {
+  const owners = state.agents.filter((agent) => agent.globalPath === root || agent.projectPath === root);
+  if (owners.length === 1) return owners[0].name.split(" ")[0].toLowerCase();
+  const parts = root.split("/").filter(Boolean);
+  const folder = parts.length > 1 ? parts[parts.length - 2] : parts[0] ?? root;
+  return folder.replace(/^\./, "");
+}
+
 
 function groupHeader(key: string, items: Skill[]): string {
   if (key === "") return "";
@@ -55,10 +70,15 @@ function groupHeader(key: string, items: Skill[]): string {
     for (const root of [...skill.global, ...skill.project]) roots.set(root, (roots.get(root) ?? 0) + 1);
     for (const owner of skill.owners ?? []) if (!owner.includes("/")) agents.add(owner);
   }
-  // Global reads as one word. A repository group reads as the path it lives at,
-  // so exactly one directory line is shown.
+  // Project reads as the real path with the agents that carry it; global is one word.
   const repoName = state.scope === "global" ? "" : (state.scope.split("/").filter(Boolean).pop() ?? "");
-  const dir = key === "project" ? (repoName ? `/${esc(repoName)}/<span class="agents">&lt;agents&gt;</span>/skills` : "project") : key === "global" ? "global" : esc(key);
+  // Folder names, not product names, so the header reads like the paths on disk.
+  const carrying = [...new Set(items.flatMap((item) => linkedRoots(item)))]
+    .map((root) => root.split("/").filter(Boolean)[0]?.replace(/^\./, "") ?? "")
+    .filter((name) => name && name !== "agents")
+    .sort();
+  const projectDir = `/project${repoName ? "/" + esc(repoName) : ""}/${carrying.length ? esc(carrying.join(",")) : "<agents>"}/skills`;
+  const dir = key === "project" ? projectDir : key === "global" ? "GLOBAL" : esc(key);
   const total = items.reduce((sum, item) => sum + bytesTokens(item.bytes), 0);
   return `<div class="section"><span class="path">${dir}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
 }
@@ -85,6 +105,7 @@ export function render(): string {
   const mcpTokens = enabledMcp.reduce((sum, m) => sum + (m.tokens ?? 0), 0);
   const outdated = state.versions?.counts.outdated ?? 0;
   const sources = state.versions ? Object.keys(state.versions.items).length : 0;
+  const broken = state.skills.filter((s) => s.scope === "broken").length;
   const selected = state.skills.find((s) => s.name === state.selected.skills);
   const groups = new Map<string, Skill[]>();
   for (const skill of rows) {
@@ -100,14 +121,14 @@ export function render(): string {
     ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
     : [...groups.entries()].map(([scope, items]) => {
         const head = groupHeader(scope, items);
-        const body = items.slice(0, ROW_LIMIT).map((s) => {
+        const shown = items.slice(0, ROW_LIMIT);
+        const body = shown.map((s) => {
           const mark = s.scope === "both" ? "both" : Object.keys(s.links ?? {}).length > 0 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
           const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
-            `<span class="mark ${mark}"${mark === "link" ? ' title="linked: this agent folder points at the library copy"' : ""}>${s.favorite ? icon("heart2", 12) : glyph}</span>`,
-            `<span class="name">${esc(s.name)}${s.scope === "pool" ? `<span class="suffix" title="on demand pool: loaded only when invoked">${scopeIcon("pool", 11)}</span>` : ""}</span>`,
-            `<span class="where">${folders(s)} agent${folders(s) === 1 ? "" : "s"}</span>`,
+            `<span class="name"><span class="mark ${mark}"${mark === "link" ? ' title="linked: this agent folder points at the library copy"' : ""}>${s.favorite ? icon("heart2", 12) : glyph}</span>${esc(s.name)}${s.scope === "pool" ? `<span class="suffix" title="on demand pool: loaded only when invoked">${scopeIcon("pool", 11)}</span>` : ""}</span>`,
+            `<span class="where">${folders(s)} folder${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
           ], attrs);
         }).join("") + archivedGroup;
@@ -138,11 +159,12 @@ export function render(): string {
     ${kv("body, only when invoked", `${human(bytesTokens(bodyBytes))} tok`)}
     ${selected.tags.length ? kv("tags", selected.tags.map(esc).join(", ")) : ""}
     ${hair()}
-    ${rootPicker}
-    ${label(`folders · ${roots.length}`)}
-    <div class="insp-list">${roots.map((root) => folderRow(selected, root)).join("")}</div>
-    <p class="hint">Toggling a root links or unlinks that one root. The library copy is never deleted.</p>
+    ${label(`folders · ${linkedRoots(selected).length}`)}
+    <div class="insp-list">${linkedRoots(selected).length === 0 ? '<p class="hint">Not linked anywhere yet, library only.</p>' : linkedRoots(selected).map((root) => folderRow(selected, root)).join("")}</div>
     ${label(`active in · ${linked} of ${roots.length}`)}
+    <div class="insp-list">${roots.map((root) => activeRowFor(selected, root)).join("")}</div>
+    <p class="hint">Toggling links the skill into that folder. Off removes the link, the skill stays in your library.</p>
+    ${rootPicker}
     <div class="insp-actions">
       <button class="pill" data-manage="disable">Disable</button>
       <button class="pill" data-manage="adopt" data-root="${esc(adoptTarget())}">Adopt real folder</button>
@@ -165,7 +187,8 @@ export function render(): string {
       <div class="stat"><span class="label">agent folders</span><span class="value">${state.agents.length}</span><span class="hint">detected on this machine</span></div>
       <div class="stat"><span class="label">updates</span><span class="value">${outdated}</span><span class="hint">of ${sources} sources checked</span></div>
     </div>
-    <div class="list">${tableHead("list-head", ["", "skill", "folders", "cost"])}<div class="rows">${list}</div></div>
+    ${broken > 0 ? `<div class="warn-strip"><span>${broken} skill links point at a missing library copy</span><button class="pill" data-prune="all">Remove dangling links</button></div>` : ""}
+    <div class="list">${tableHead("list-head", ["skill", "folders", "cost"])}<div class="rows">${list}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
 
@@ -243,6 +266,16 @@ export async function purgeArchived(name: string): Promise<void> {
   try {
     const res = await purgeSkill(name, true);
     state.notice = `purged ${res.name}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export async function pruneBrokenLinks(): Promise<void> {
+  try {
+    const res = await pruneLinks();
+    state.notice = `removed ${res.count} dangling link${res.count === 1 ? "" : "s"}`;
   } catch (err) {
     state.error = String(err);
   }

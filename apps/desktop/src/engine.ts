@@ -376,6 +376,16 @@ export type CleanupChange = { root: string; action: string };
 export type CleanupResult = { name: string; kept: string; changed: CleanupChange[] };
 export type ArchivedSkill = { name: string; path: string; roots: string[]; when: string | null; exists: boolean };
 
+export type PruneResult = { root: string | null; removed: { root: string; name: string; target: string }[]; dryRun: boolean; count: number };
+
+/** Remove skill links whose target is gone. Nothing else is touched. */
+export async function pruneLinks(root?: string, dryRun = false): Promise<PruneResult> {
+  const args = ["prune-links", "--json"];
+  if (root) args.push("--root", root);
+  if (dryRun) args.push("--dry-run");
+  return JSON.parse(await engine(args)) as PruneResult;
+}
+
 export async function loadArchived(): Promise<void> {
   state.archived = JSON.parse(await engine(["archived", "--json"])) as ArchivedSkill[];
 }
