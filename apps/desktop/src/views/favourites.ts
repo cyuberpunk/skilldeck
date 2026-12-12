@@ -1,6 +1,7 @@
 import type { Skill } from "../engine";
 import { engine, loadSkills, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { icon } from "../ui/icons";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -30,7 +31,7 @@ function filterChips(): string {
     filter.kind === kind && (kind !== "tag" || (filter as { tag: string }).tag === tag);
   const items = [
     `<button class="fchip" data-filter="all" data-on="${on("all")}">all ${all}</button>`,
-    `<button class="fchip" data-filter="favourite" data-on="${on("favourite")}">★ favourites ${favourites}</button>`,
+    `<button class="fchip" data-filter="favourite" data-on="${on("favourite")}">${icon("heart2", 11)} favourites ${favourites}</button>`,
     ...[...tags.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([tag, count]) => `<button class="fchip" data-filter="tag" data-tag="${esc(tag)}" data-on="${on("tag", tag)}">tag ${esc(tag)} ${count}</button>`),
     `<button class="fchip" data-filter="untagged" data-on="${on("untagged")}">untagged ${untagged}</button>`,
@@ -51,7 +52,7 @@ export function render(): string {
     : [...groups.entries()].map(([scope, items]) => {
         const head = `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} skills</span></div>`;
         const body = items.map((s) => tableRow("frow", [
-          `<span class="mark">${s.favorite ? '<span class="star">★</span>' : ""}</span>`,
+          `<span class="mark">${s.favorite ? icon("heart2", 12) : ""}</span>`,
           `<span class="name">${esc(s.name)}</span>`,
           `<span class="tags">${s.tags.map(esc).join(" · ")}</span>`,
           `<span class="where">${folders(s)} folder${folders(s) === 1 ? "" : "s"}</span>`,
@@ -66,12 +67,12 @@ export function render(): string {
     ${chipRow([
       chip(esc(selected.scope), "accent"),
       chip(esc(selected.owner)),
-      selected.favorite ? chip("favorite ★", "accent") : "",
+      selected.favorite ? chip("favourite", "accent") : "",
     ])}
     ${hair()}
     ${label(`tags · ${selected.tags.length}`)}
     <div class="tagrow">
-      ${selected.tags.map((tag) => `<button class="tag" data-untag="${esc(tag)}" data-name="${esc(selected.name)}">${esc(tag)}<span class="x">×</span></button>`).join("")}
+      ${selected.tags.map((tag) => `<button class="tag" data-untag="${esc(tag)}" data-name="${esc(selected.name)}">${esc(tag)}<span class="x">${icon("x", 10)}</span></button>`).join("")}
       <input class="tagnew" id="tag-input" data-name="${esc(selected.name)}" placeholder="+ add tag" size="8">
     </div>
     ${hair()}

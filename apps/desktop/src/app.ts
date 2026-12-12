@@ -93,7 +93,7 @@ function popover(): string {
   const options = scopeOptions();
   const row = (key: string, label: string, meta: string): string => {
     const index = options.indexOf(key);
-    return `<button class="scope-row" data-scope-pick="${esc(key)}" data-active="${state.scope === key}" data-highlight="${index === scopeIndex}"><span class="check">${state.scope === key ? "✓" : ""}</span><span class="label">${esc(label)}</span><span class="count">${esc(meta)}</span></button>`;
+    return `<button class="scope-row" data-scope-pick="${esc(key)}" data-active="${state.scope === key}" data-highlight="${index === scopeIndex}"><span class="check">${state.scope === key ? icon("check", 12) : ""}</span><span class="label">${esc(label)}</span><span class="count">${esc(meta)}</span></button>`;
   };
   const list = [
     row("global", "Global", `${state.repos.length} repos`),

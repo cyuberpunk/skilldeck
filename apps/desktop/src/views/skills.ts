@@ -38,7 +38,7 @@ function knownRoots(skill: Skill): string[] {
 function folderRow(skill: Skill, root: string): string {
   const linked = linkedRoots(skill).includes(root);
   const link = linked && skill.links?.[root] === "link";
-  const glyph = link ? icon("link-circle", 12) : "▣";
+  const glyph = link ? icon("link-circle", 12) : icon("folder", 12);
   const kind = linked ? (link ? "link" : "dir") : "off";
   const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`;
   return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
@@ -88,7 +88,7 @@ export function render(): string {
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
           const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
-            `<span class="mark ${mark}">${s.favorite ? '<span class="star">★</span>' : glyph}</span>`,
+            `<span class="mark ${mark}">${s.favorite ? icon("heart2", 12) : glyph}</span>`,
             `<span class="name">${esc(s.name)}</span>`,
             `<span class="where">${folders(s)} folder${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
@@ -123,7 +123,7 @@ export function render(): string {
     ${label(`active in · ${linked} of ${roots.length}`)}
     <div class="insp-actions">
       <button class="pill" id="add-agent-root">Add another agent</button>
-      <button class="pill" id="open-skill-folder" data-path="${esc(target)}">Open folder</button>
+      <button class="pill" id="open-skill-folder" data-path="${esc(target)}">${icon("redo-circle", 12)} Open folder</button>
       <button class="pill" id="open-import">Import</button>
     </div>
     <div class="spacer"></div>

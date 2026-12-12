@@ -1,5 +1,6 @@
 import { copyPath, loadAgents, openPath, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { icon } from "../ui/icons";
 import { esc } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -58,7 +59,7 @@ export function render(): string {
     ${label(`reads · ${selected.skillRoots.length}`)}
     ${selected.skillRoots.length === 0
       ? '<p class="hint">No skill roots recorded.</p>'
-      : `<div class="insp-list">${selected.skillRoots.slice(0, 6).map((root) => `<div class="folder"><span class="m">▣</span><span class="p">${esc(root)}</span><span class="k">root</span></div>`).join("")}${selected.skillRoots.length > 6 ? `<div class="folder"><span class="m">▣</span><span class="p">${selected.skillRoots.length - 6} more</span><span class="k">root</span></div>` : ""}</div>`}
+      : `<div class="insp-list">${selected.skillRoots.slice(0, 6).map((root) => `<div class="folder"><span class="m">${icon("folder", 12)}</span><span class="p">${esc(root)}</span><span class="k">root</span></div>`).join("")}${selected.skillRoots.length > 6 ? `<div class="folder"><span class="m">${icon("folder", 12)}</span><span class="p">${selected.skillRoots.length - 6} more</span><span class="k">root</span></div>` : ""}</div>`}
     <p class="hint">An agent counts as installed when its binary is on PATH or its config folder exists. A repo folder alone does not count.</p>
     <div class="insp-actions">
       <button class="pill" id="open-agent-dir" data-path="${esc(dir)}" style="justify-content:center">Open dir</button>
