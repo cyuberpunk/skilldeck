@@ -1305,6 +1305,21 @@ def usage_scan(home: Path, since_days: int, repo: Path | None) -> dict:
 
 # ---------------------------------------------------------------- repos
 
+def repos_add(home: Path, path: str) -> dict:
+    """Register a repository for the switcher. The folder must exist."""
+    target = Path(path).expanduser()
+    if not target.is_dir():
+        raise SystemExit(f"not a folder: {path}")
+    resolved = str(target.resolve())
+    st = load_state(home)
+    repos = list(st.get("repos") or [])
+    if resolved not in repos:
+        repos.append(resolved)
+        st["repos"] = sorted(repos)
+        save_state(home, st)
+    return {"path": resolved, "name": Path(resolved).name, "added": resolved in repos}
+
+
 def repos_list(home: Path) -> list[dict]:
     """Known repositories for the switcher. Read only.
 
@@ -1317,9 +1332,10 @@ def repos_list(home: Path) -> list[dict]:
     profiles = st["profiles"]
     per_profile = profiles.get("perRepo") or {}
     per_usage = (st.get("usage") or {}).get("perRepo") or {}
+    added = set(st.get("repos") or [])
     active_profile = profiles.get("active")
     out = []
-    for path in sorted(set(per_profile) | set(per_usage)):
+    for path in sorted(set(per_profile) | set(per_usage) | added):
         repo = Path(path)
         out.append({
             "path": path,
@@ -2018,6 +2034,8 @@ def main(argv=None) -> int:
     u.add_argument("--json", action="store_true", dest="json")
 
     rq = sub.add_parser("repos")
+    rq.add_argument("action", nargs="?", default="list", choices=["list", "add"])
+    rq.add_argument("path", nargs="?", default=None)
     rq.add_argument("--json", action="store_true", dest="json")
 
     m = sub.add_parser("mcp")
@@ -2245,6 +2263,14 @@ def main(argv=None) -> int:
                 print(f"  {v:>4} {k}")
             if not res["counts"]:
                 print("  (no skill calls found)")
+    elif a.cmd == "repos" and a.action == "add":
+        if not a.path:
+            raise SystemExit("usage: repos add <path>")
+        res = repos_add(home, a.path)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"repo {res['name']}: {res['path']}")
     elif a.cmd == "repos":
         rows = repos_list(home)
         if a.json:

@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { loadProfiles, loadRepos, loadVersions, root, scopeLabel, scopeMark, setScope, state } from "./engine";
+import { addRepo, loadProfiles, loadRepos, loadVersions, root, scopeLabel, scopeMark, setScope, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
@@ -95,6 +95,7 @@ function popover(): string {
   return `<div class="scope-pop" role="dialog" aria-label="Choose scope">
     <label class="search"><input id="scope-filter" placeholder="Search repositories" value="${esc(scopeQuery)}"><kbd>⌘O</kbd></label>
     <div class="scope-list">${list || '<p class="hint">No repository matches.</p>'}</div>
+    <div class="scope-add"><input class="edit-input" id="repo-path" placeholder="Add repo: absolute folder path"><button class="pill" id="add-repo">Add</button></div>
   </div>`;
 }
 
@@ -106,8 +107,8 @@ function statusBar(): string {
 // ---------------------------------------------------------------- shell
 
 async function boot(): Promise<void> {
-  try { await loadRepos(); } catch (err) { state.error = String(err); }
-  try { await loadProfiles(); } catch (err) { state.error = String(err); }
+  try { await loadRepos(); } catch (err) { state.notice = "repos: " + String(err); }
+  try { await loadProfiles(); } catch (err) { state.notice = (state.notice ? state.notice + " | " : "") + "profiles: " + String(err); }
   await loadView("skills");
   await loadView("mcp");
   await loadView("agents");
@@ -236,6 +237,19 @@ function wire(): void {
   }
   root.querySelectorAll<HTMLElement>("[data-scope-pick]").forEach((row) => {
     row.addEventListener("click", () => pickScope(row.dataset.scopePick ?? "global"));
+  });
+  const submitRepo = (): void => {
+    const field = document.getElementById("repo-path") as HTMLInputElement | null;
+    const path = field?.value.trim() ?? "";
+    if (!path) return;
+    void addRepo(path)
+      .then(() => loadRepos())
+      .then(() => { state.notice = `repo added: ${path}`; render(); })
+      .catch((err) => { state.error = String(err); render(); });
+  };
+  document.getElementById("add-repo")?.addEventListener("click", submitRepo);
+  document.getElementById("repo-path")?.addEventListener("keydown", (event) => {
+    if ((event as KeyboardEvent).key === "Enter") submitRepo();
   });
   const scopeFilter = document.getElementById("scope-filter") as HTMLInputElement | null;
   scopeFilter?.addEventListener("input", () => {

@@ -300,6 +300,10 @@ export type Repo = {
 
 export type Scope = "global" | string;
 
+export async function addRepo(path: string): Promise<void> {
+  await engine(["repos", "add", path, "--json"]);
+}
+
 export async function loadRepos(): Promise<void> {
   state.repos = JSON.parse(await engine(["repos", "--json"])) as Repo[];
 }

@@ -33,11 +33,38 @@ def state_for(repo: str, profile: str = "coding") -> dict:
             "usage": {"perRepo": {repo: {"alpha": 3, "beta": 1}}}}
 
 
+def run_args(home: Path, *argv: str):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        sm.main(["--home", str(home), *argv])
+    text = buf.getvalue()
+    return json.loads(text) if text.strip() else None
+
+
 def run_cli(home: Path) -> list:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         sm.main(["--home", str(home), "repos", "--json"])
     return json.loads(buf.getvalue())
+
+
+def test_repos_add_and_list_round_trip():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        repo = Path(tmp) / "added-repo"
+        repo.mkdir()
+
+        res = run_args(home, "repos", "add", str(repo), "--json")
+        assert res["path"] == str(repo.resolve()), res
+        assert res["added"] is True, res
+
+        rows = run_cli(home)
+        assert [r["name"] for r in rows] == ["added-repo"], rows
+
+        again = run_args(home, "repos", "add", str(repo), "--json")
+        assert again["added"] is True, again
+        assert len(run_cli(home)) == 1, "adding twice must not duplicate"
 
 
 def test_empty_state_lists_nothing():
@@ -163,6 +190,7 @@ def test_repos_writes_nothing():
 
 
 if __name__ == "__main__":
+    test_repos_add_and_list_round_trip()
     test_empty_state_lists_nothing()
     test_one_repo_reports_path_name_skills_last_used_and_active()
     test_repo_without_profile_is_not_active_and_missing_usage_is_null()

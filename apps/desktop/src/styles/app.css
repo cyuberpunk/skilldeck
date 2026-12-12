@@ -32,6 +32,8 @@ button.ctx:hover { border-color: var(--color-line-strong); color: var(--color-in
 .scope-row .check { color: var(--color-accent); font: 400 var(--text-xs)/1 var(--font-mono); }
 .scope-row .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope-row .count { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
+.scope-add { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--color-line); padding-top: 10px; }
+.scope-add .edit-input { height: 30px; font-size: var(--text-xs); }
 .chrome-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .pill { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 999px; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); background: transparent; cursor: default; }
 button.pill { cursor: pointer; }

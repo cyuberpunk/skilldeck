@@ -26,9 +26,59 @@ fn engine_path() -> Result<PathBuf, String> {
 
 /// One call into the engine. The engine is the only writer, so the UI never
 /// touches symlinks or state files itself.
+/// Interpreter the engine can actually run on. The engine uses 3.10 syntax,
+/// and a stock macOS python3 is 3.9, so a bare "python3" is not enough.
+fn python_path() -> Result<String, String> {
+    use std::sync::OnceLock;
+    static FOUND: OnceLock<Result<String, String>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            if let Ok(value) = std::env::var("SKILLDECK_PYTHON") {
+                if !value.is_empty() {
+                    return Ok(value);
+                }
+            }
+            // A launchd started app has a minimal PATH, so the versioned names
+            // and the usual install locations are both probed.
+            let mut candidates: Vec<String> = ["python3.14", "python3.13", "python3.12", "python3.11", "python3.10", "python3"]
+                .iter()
+                .map(|name| name.to_string())
+                .collect();
+            if let Ok(home) = std::env::var("HOME") {
+                for prefix in [
+                    "/opt/homebrew/bin",
+                    "/usr/local/bin",
+                    "/usr/bin",
+                ] {
+                    for name in ["python3", "python3.13", "python3.12", "python3.11"] {
+                        candidates.push(format!("{prefix}/{name}"));
+                    }
+                }
+                for suffix in [
+                    ".local/share/mise/shims/python3",
+                    ".asdf/shims/python3",
+                    ".pyenv/shims/python3",
+                    ".local/bin/python3",
+                ] {
+                    candidates.push(format!("{home}/{suffix}"));
+                }
+            }
+            for candidate in candidates {
+                let probe = Command::new(&candidate)
+                    .args(["-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)"])
+                    .status();
+                if matches!(probe, Ok(status) if status.success()) {
+                    return Ok(candidate);
+                }
+            }
+            Err("python 3.10 or newer is required; set SKILLDECK_PYTHON to it".to_string())
+        })
+        .clone()
+}
+
 fn run_engine(args: &[String], home: Option<&str>) -> Result<String, String> {
     let path = engine_path()?;
-    let mut command = Command::new("python3");
+    let mut command = Command::new(python_path()?);
     command.arg(&path).args(args);
     if let Some(home) = home {
         command.env("HOME", home);
@@ -144,6 +194,12 @@ mod tests {
             let err = super::save_text(name.to_string(), "x".to_string()).unwrap_err();
             assert!(err.contains("bad export name"), "{name}: {err}");
         }
+    }
+
+    #[test]
+    fn python_path_finds_a_supported_interpreter() {
+        let found = super::python_path().expect("a python 3.10+ interpreter");
+        assert!(!found.is_empty(), "empty interpreter name");
     }
 
     #[test]
