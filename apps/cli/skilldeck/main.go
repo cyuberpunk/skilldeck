@@ -1235,11 +1235,29 @@ func firstLine(s string) string {
 // widthOfRail returns the overview column width, honouring ] and [.
 func (m model) widthOfRail() int {
 	if m.railW > 0 {
-		return m.railW
+		// A hand-set width can arrive from --rail-width, so keep it in the range
+		// the panel titles need instead of letting an overview panel outgrow the
+		// frame.
+		return min(max(m.railW, 24), 46)
 	}
 	// A little wider than a quarter of the screen: the connect view needs room for
 	// skill names under a root.
 	return min(38, max(30, m.width/4+6))
+}
+
+// parseSize reads a print size such as "120x30". Spaces around the numbers are
+// allowed, so "120 x 30" works too.
+func parseSize(s string) (int, int, bool) {
+	parts := strings.SplitN(strings.ToLower(strings.TrimSpace(s)), "x", 2)
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	w, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	h, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+		return 0, 0, false
+	}
+	return w, h, true
 }
 
 // size fills in a usable default before the first WindowSizeMsg, so the view
@@ -1329,6 +1347,7 @@ func main() {
 	printView := ""
 	jsonOut := false
 	colorOut := false
+	sizeW, sizeH := 126, 40
 	args := os.Args[1:]
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -1345,6 +1364,16 @@ func main() {
 		case "--print":
 			if i+1 < len(args) {
 				printView = args[i+1]
+				i++
+			}
+		case "--size":
+			if i+1 < len(args) {
+				w, h, ok := parseSize(args[i+1])
+				if !ok {
+					fmt.Fprintf(os.Stderr, "invalid --size %q, want WxH such as 120x30\n", args[i+1])
+					os.Exit(2)
+				}
+				sizeW, sizeH = w, h
 				i++
 			}
 		case "--json":
@@ -1428,7 +1457,7 @@ func main() {
 	ti := textinput.New()
 	ti.Prompt = "/ "
 	ti.Placeholder = "filter"
-	m := model{search: ti, width: 126, height: 40, group: groupScope, collapsed: map[string]bool{}}
+	m := model{search: ti, width: sizeW, height: sizeH, group: groupScope, collapsed: map[string]bool{}}
 	m.load(engine, repo)
 	// The header carries the state, not the engine path; keep the message slot
 	// for the result of the last action.

@@ -150,7 +150,9 @@ func fillCanvas(line string, width int) string {
 }
 
 // panel draws a rounded window frame with 1-col horizontal breathing room,
-// title in the top border, and optional bottom-right metadata.
+// title in the top border, and optional bottom-right metadata. Every row is
+// exactly width columns: a title, a right label, or the bottom-right counter
+// wider than the panel is truncated instead of pushing the corner out.
 func panel(title, right, bottomRight, body string, width, height int, focused bool) string {
 	if width < 10 {
 		width = 10
@@ -169,16 +171,23 @@ func panel(title, right, bottomRight, body string, width, height int, focused bo
 
 	head := ""
 	if title != "" {
+		titleW := lipgloss.Width(dot) + lipgloss.Width(title)
+		if room := max(innerW-4, 1); titleW > room {
+			// Head is " "+dot+title+" ", so the title text gets the panel minus
+			// the two spaces, the dot, and a dash to keep the right corner.
+			title = truncate(title, max(room-lipgloss.Width(dot), 1))
+		}
 		head = " " + dot + titleStyle.Render(title) + " "
 	}
+	headW := lipgloss.Width(head)
 	tail := ""
 	if right != "" {
-		maxTail := innerW - lipgloss.Width(head) - 4
+		maxTail := innerW - headW - 4
 		if maxTail > 4 {
 			tail = " " + stMuted.Render(truncate(right, maxTail)) + " "
 		}
 	}
-	fill := max(innerW-lipgloss.Width(head)-lipgloss.Width(tail)-2, 0)
+	fill := max(innerW-headW-lipgloss.Width(tail)-2, 0)
 	top := edge.Render("╭─") + head + edge.Render(strings.Repeat("─", fill+1)) + tail + edge.Render("╮")
 
 	rows := strings.Split(body, "\n")
@@ -207,13 +216,18 @@ func panel(title, right, bottomRight, body string, width, height int, focused bo
 		b.WriteString("\n" + edge.Render("│") + " " + r + strings.Repeat(" ", pad) + " " + edge.Render("│"))
 	}
 
-	if bottomRight != "" {
-		br := " " + stMuted.Render(truncate(bottomRight, max(innerW-4, 4))) + " "
-		bfill := max(innerW-lipgloss.Width(br)-1, 1)
-		b.WriteString("\n" + edge.Render("╰"+strings.Repeat("─", bfill)) + br + edge.Render("─╯"))
-	} else {
-		b.WriteString("\n" + edge.Render("╰"+strings.Repeat("─", innerW)+"╯"))
+	// The counter rides the bottom border, but it never replaces the right
+	// corner: one dash always stays between the label and "╯".
+	if bottomRight != "" && innerW >= 8 {
+		br := " " + stMuted.Render(truncate(bottomRight, innerW-5)) + " "
+		brW := lipgloss.Width(br)
+		bfill := max(innerW-brW-1, 1)
+		if 1+bfill+brW+2 == width {
+			b.WriteString("\n" + edge.Render("╰"+strings.Repeat("─", bfill)) + br + edge.Render("─╯"))
+			return b.String()
+		}
 	}
+	b.WriteString("\n" + edge.Render("╰"+strings.Repeat("─", innerW)+"╯"))
 	return b.String()
 }
 
@@ -295,9 +309,12 @@ func sparkline(values []int, width int, c lipgloss.Color) string {
 	return lipgloss.NewStyle().Foreground(c).Render(b.String())
 }
 
-// keyHints renders rounded keycap pills + labels, dropping trailing pairs if width is tight.
+// keyHints renders rounded keycap pills + labels and composes only the pairs
+// that fit. Pairs stay whole: a pair that does not fit is dropped, never cut,
+// and a single-space gap keeps the bar inside a normal 120-column terminal.
 func keyHints(width int, pairs ...string) string {
-	sep := lipgloss.NewStyle().Foreground(cRule).Background(cCanvas).Render("  ")
+	sep := lipgloss.NewStyle().Foreground(cRule).Background(cCanvas).Render(" ")
+	gapW := lipgloss.Width(sep)
 	var parts []string
 	used := 0
 	for i := 0; i+1 < len(pairs); i += 2 {
@@ -305,7 +322,7 @@ func keyHints(width int, pairs ...string) string {
 			lipgloss.NewStyle().Foreground(cSubtext).Background(cCanvas).Render(" "+pairs[i+1])
 		w := lipgloss.Width(part)
 		if len(parts) > 0 {
-			w += lipgloss.Width(sep)
+			w += gapW
 		}
 		if width > 0 && used+w > width {
 			break

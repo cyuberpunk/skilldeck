@@ -257,15 +257,9 @@ func (m model) railLegend(w int) string {
 
 // railViews is the top block: view list, then profiles, then always-on pins.
 func (m model) railViews(w, innerH int) string {
-	onCount, offCount := 0, 0
-	for _, s := range m.skills {
-		switch s.Scope {
-		case "global", "project", "both":
-			onCount++
-		case "off":
-			offCount++
-		}
-	}
+	// The rail and the skills panel share one row slice, so "Skills 78/86" and
+	// "78 on · 8 off · 93 shown" always describe the same list.
+	onCount, offCount := m.skillCounts(m.skillRows())
 	mcpOn := 0
 	for _, r := range m.mcp {
 		if r.Enabled {
@@ -730,15 +724,30 @@ func (m model) overviewBudget(w, innerH int) string {
 }
 
 func (m model) footerBar(w int, hints string) string {
+	w = max(w, 1)
 	if m.typing {
-		return pill("filter", cCanvas, cAccent) + " " + m.search.View()
+		lead := pill("filter", cCanvas, cAccent) + " "
+		room := w - lipgloss.Width(lead)
+		if room < 1 {
+			return truncate(lead, w)
+		}
+		// The input scrolls inside its own box, so a long query never pushes the
+		// footer past the window edge. Keep two cells for the cursor and the
+		// overflow window's extra rune.
+		m.search.Width = max(room-lipgloss.Width(m.search.Prompt)-2, 1)
+		m.search.SetCursor(m.search.Position())
+		return lead + m.search.View()
 	}
 	if m.confirm != "" {
-		return pill("confirm", cAmber, cAmberBg) + " " +
-			lipgloss.NewStyle().Foreground(cText).Background(cCanvas).Render(m.confirm) + "   " +
-			keyHints(max(w-32, 20), "y", "apply", "n", "cancel")
+		lead := pill("confirm", cAmber, cAmberBg) + " " +
+			lipgloss.NewStyle().Foreground(cText).Background(cCanvas).Render(m.confirm) + "   "
+		room := w - lipgloss.Width(lead)
+		if room < lipgloss.Width(softPill("y", cText, cKeyBg)) {
+			return truncate(lead, w)
+		}
+		return lead + keyHints(room, "y", "apply", "n", "cancel")
 	}
-	return keyHints(w-1, strings.Fields(hints)...)
+	return keyHints(w, strings.Fields(hints)...)
 }
 
 func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hints string) {
@@ -767,16 +776,9 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 			"", m.versionsBody(contentW, innerH),
 			"j/k move   r recheck upstream   tab view   1-7 jump   q quit"
 	}
-	body, br := m.skillBody(contentW, innerH)
-	rows := m.visible()
-	on, off := 0, 0
-	for _, s := range m.skills {
-		if s.Scope == "global" || s.Scope == "project" || s.Scope == "both" {
-			on++
-		} else if s.Scope == "off" {
-			off++
-		}
-	}
+	rows := m.skillRows()
+	body, br := m.skillBody(rows, contentW, innerH)
+	on, off := m.skillCounts(rows)
 	head := fmt.Sprintf("%d on · %d off · %d shown", on, off, len(rows))
 	if m.scope != "" {
 		// A filter hides the other scopes, so show how many exist in total. Without
@@ -787,17 +789,44 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 				attached[s.Name] = true
 			}
 		}
-		head = fmt.Sprintf("scope %s · %d shown of %d attached", m.scope, len(rows), len(attached))
+		head = fmt.Sprintf("scope %s · %d shown of %d attached", m.scope, m.skillRowCount(rows), len(attached))
 	}
 	if m.agent != "" {
-		head = fmt.Sprintf("agent %s · %d shown", m.agent, len(rows))
+		head = fmt.Sprintf("agent %s · %d shown", m.agent, m.skillRowCount(rows))
 	}
 	return "skills", head, br, body,
 		"enter fold   t group   o panel   ]/[ width   space toggle   * favorite   a attach   d detach   f scope   q quit"
 }
 
-func (m model) skillBody(contentW, innerH int) (string, string) {
-	rows := m.skillRows()
+// skillRowCount is how many rows are skills rather than group headers.
+func (m model) skillRowCount(rows []treeRow) int {
+	n := 0
+	for _, r := range rows {
+		if !r.isGroup {
+			n++
+		}
+	}
+	return n
+}
+
+// skillCounts tallies the same row slice the list renders, so the title and the
+// scroll counter cannot describe different lists.
+func (m model) skillCounts(rows []treeRow) (on, off int) {
+	for _, r := range rows {
+		if r.isGroup {
+			continue
+		}
+		switch scopeKey(m, r.skill.Scope) {
+		case "global", "project", "both":
+			on++
+		case "off":
+			off++
+		}
+	}
+	return on, off
+}
+
+func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) {
 	if len(rows) == 0 {
 		return "\n" + stSub.Render("No skills match filter. Press esc to reset."), "0 / 0"
 	}
@@ -906,7 +935,14 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 			if barW > 0 {
 				skillInnerW += barW + 1
 			}
-			room := skillInnerW - lipgloss.Width(cur) - lipgloss.Width(cnt) - 2
+			indentCell := lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(r.indent)
+			// Every child of a group spends its connector columns before the
+			// header text gets a share, or the row runs past its column budget.
+			curWid := lipgloss.Width(cur)
+			indentW := lipgloss.Width(r.indent)
+			budget := func() int {
+				return max(skillInnerW-curWid-indentW-lipgloss.Width(cnt)-1, 1)
+			}
 			var headCell string
 			headW := 0
 			if r.kind == 0 && r.group == "project" && m.repo != "" {
@@ -920,29 +956,33 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				parts := strings.Split(strings.TrimSuffix(m.repo, "/"), "/")
 				path := "/project/" + parts[len(parts)-1] + "/"
 				endTxt := "/skills"
-				gapAfter := func(c string) int {
-					return max(innerMax-lipgloss.Width(cur)-lipgloss.Width(c)-2, 12)
-				}
 				// Folders outrank the count: if all of them do not fit beside the
 				// count, drop the count and use the whole row.
-				if lipgloss.Width(path+strings.Join(names, ",")+endTxt) > gapAfter(cnt) {
+				if lipgloss.Width(path+strings.Join(names, ",")+endTxt) > budget() {
 					cnt = ""
 				}
-				budget := gapAfter(cnt)
 				tail := strings.Join(names, ",")
-				for lipgloss.Width(path+tail+endTxt) > budget && len(names) > 0 {
+				for lipgloss.Width(path+tail+endTxt) > budget() && len(names) > 0 {
 					names = names[:len(names)-1]
 					tail = strings.Join(names, ",") + "+"
 				}
 				if tail == "" {
 					tail = "+"
 				}
-				headCell = stMuted.Render(path) +
-					lipgloss.NewStyle().Background(rowBg).Foreground(cRose).Render(tail) +
-					stMuted.Render(endTxt)
-				headW = lipgloss.Width(path+tail+endTxt) + 2
+				plain := path + tail + endTxt
+				if lipgloss.Width(plain) > budget() {
+					// The path alone is wider than its column: ellipsise it rather
+					// than let the panel border cut the row.
+					plain = truncate(plain, budget())
+					headCell = stMuted.Render(plain)
+				} else {
+					headCell = stMuted.Render(path) +
+						lipgloss.NewStyle().Background(rowBg).Foreground(cRose).Render(tail) +
+						stMuted.Render(endTxt)
+				}
+				headW = lipgloss.Width(plain)
 			} else {
-				head := truncate(r.group, max(room, 8))
+				head := truncate(r.group, budget())
 				// A scope section is coloured like its rows, so "global" reads green
 				// and "off" reads grey.
 				switch {
@@ -959,8 +999,7 @@ func (m model) skillBody(contentW, innerH int) (string, string) {
 				}
 				headW = lipgloss.Width(head)
 			}
-			gap := skillInnerW - lipgloss.Width(cur) - headW - lipgloss.Width(cnt)
-			indentCell := lipgloss.NewStyle().Background(rowBg).Foreground(cRule).Render(r.indent)
+			gap := skillInnerW - curWid - indentW - headW - lipgloss.Width(cnt)
 			inner := cur + indentCell + headCell +
 				lipgloss.NewStyle().Background(rowBg).Render(strings.Repeat(" ", max(gap, 1))) +
 				count.Render(cnt)
