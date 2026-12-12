@@ -204,7 +204,7 @@ ACCEPT: matches qKNfwK6Hc7 and _k3IH6qhp3: shown when the library is empty and n
 VERIFY: temp empty home triggers onboarding; temp home with skills skips it; skip persists across relaunch; pnpm check; screenshots; make check-constraints.
 DEPS: P3-T02, P2-T05. FILES: src/views/onboarding.ts, src/app.ts. SCOPE: M.
 
-### [ ] P3-T07 Empty states, errors, scroll, fonts
+### [x] P3-T07 Empty states, errors, scroll, fonts
 ACCEPT: every list has an empty state with one sentence and one action; engine errors show message plus retry action in the view, not only the status bar; long lists scroll with a token coloured scrollbar; one documented rule for scroll position on refresh; fonts bundled from Fontsource (inclusive-sans, jetbrains-mono), the marks that needed Nerd glyphs rendered as inline SVG icons, and the decision recorded in DESIGN.md.
 VERIFY: force an engine error (bad SKILLDECK_ENGINE) and confirm each view explains it; empty home renders each empty state; pnpm check; screenshots; make check-constraints.
 DEPS: P2 complete. FILES: src/ui/empty.ts, src/ui/error.ts, src/ui/icons.ts, styles/fonts.css, package.json, DESIGN.md. SCOPE: M. DEPENDENCY: @fontsource packages, approved.
@@ -232,7 +232,7 @@ ACCEPT: every one of the 17 screens has a dark and a light screenshot in docs/sh
 VERIFY: side by side review with the owner on the canvas; checklist committed in docs/shots/README.md; make check-constraints.
 DEPS: P3. FILES: docs/shots, DESIGN.md change log. SCOPE: M.
 
-### [ ] P4-T04 Manual desktop verification checklist
+### [x] P4-T04 Manual desktop verification checklist
 ACCEPT: no macOS CI job. A written checklist in docs/desktop-verify.md covers cargo check, cargo test, a debug tauri build, a launch smoke test, and one screenshot per view; CI keeps only ubuntu engine and CLI checks plus frontend typecheck and build.
 VERIFY: run the checklist on the owner machine end to end and record the versions and results at the bottom of the file; make check-constraints.
 DEPS: P4-T02. FILES: docs/desktop-verify.md. SCOPE: S. NOTE: macOS runners cost minutes and docker cannot build a macOS app.
