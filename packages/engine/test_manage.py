@@ -3,6 +3,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -38,6 +39,14 @@ def project_link(home: Path, repo: Path, root: str, name: str) -> Path:
 
 def link(home: Path, root: str, name: str) -> Path:
     return project_link(home, home, root, name)
+
+
+def dead_link(root: Path, name: str, target: Path) -> Path:
+    """A symlink under root whose target does not exist."""
+    root.mkdir(parents=True, exist_ok=True)
+    dst = root / name
+    os.symlink(target, dst)
+    return dst
 
 
 def snap(home: Path) -> list[str]:
@@ -554,6 +563,110 @@ def run_attach_root():
         refusal(lambda: sm.attach(home, "nope", repo, root=".dsh/skills"), "not in library")
 
 
+def run_scan_bytes():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        body = "---\nname: local\ndescription: d\n---\n" + "x" * 24 + "\n"
+        size = len(body.encode())
+
+        # A project-only real folder is still a skill: bytes is its SKILL.md size.
+        mk(repo / ".agents/skills/local", body=body)
+        row = {r["name"]: r for r in sm.scan(home, repo)}["local"]
+        assert row["scope"] == "project", row
+        assert row["bytes"] == size, row
+        assert row["bodyBytes"] >= size, row
+
+        # A global link keeps reporting the same bytes.
+        mk(home / sm.LIBRARY / "shared", body=body)
+        link(home, ".dsh/skills", "shared")
+        grow = {r["name"]: r for r in sm.scan(home)}["shared"]
+        assert grow["scope"] == "global", grow
+        assert grow["bytes"] == size, grow
+        assert grow["bodyBytes"] >= size, grow
+
+
+def run_prune_links():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "alpha")
+        healthy = link(home, ".dsh/skills", "alpha")
+        real = mk(home / ".dsh/skills/beta")
+        ghost = dead_link(home / ".dsh/skills", "ghost", home / sm.LIBRARY / "ghost")
+        second = dead_link(home / ".claude/skills", "second", home / sm.LIBRARY / "second")
+        # The library and the pool are never walked, even when they hold a link.
+        dead_library = dead_link(home / sm.LIBRARY, "deadlib", home / "gone")
+        dead_pool = dead_link(home / sm.POOL, "deadpool", home / "gone")
+
+        before = snap(home)
+        res = sm.prune_links(home, dry_run=True)
+        assert snap(home) == before, "a dry run must not change anything"
+        assert res["dryRun"] is True and res["root"] is None, res
+        assert res["count"] == 2 and len(res["removed"]) == 2, res
+        assert {e["name"] for e in res["removed"]} == {"ghost", "second"}, res
+
+        code, out = cli(home, "prune-links", "--dry-run", "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert set(data) == {"root", "removed", "dryRun", "count"}, data
+        assert data["count"] == len(data["removed"]) == 2, data
+        assert data["dryRun"] is True, data
+        assert snap(home) == before, "the CLI dry run must not change anything"
+
+        # A real run removes the dangling links and leaves everything else.
+        res = sm.prune_links(home)
+        assert res["dryRun"] is False and res["count"] == 2, res
+        assert not ghost.is_symlink() and not second.is_symlink()
+        assert healthy.is_symlink() and (healthy / "SKILL.md").is_file(), \
+            "a link that resolves is kept"
+        assert real.is_dir() and not real.is_symlink(), "a real folder is kept"
+        assert dead_library.is_symlink(), "the library is never touched"
+        assert dead_pool.is_symlink(), "the pool is never touched"
+        for entry in res["removed"]:
+            assert set(entry) == {"root", "name", "target"}, entry
+        by_name = {entry["name"]: entry for entry in res["removed"]}
+        assert by_name["ghost"]["root"] == ".dsh/skills", by_name
+        assert by_name["ghost"]["target"] == str(home / sm.LIBRARY / "ghost"), by_name
+
+        # --root limits the walk, and the other root keeps its dangling link.
+        third = dead_link(home / ".dsh/skills", "third", home / "gone")
+        fourth = dead_link(home / ".claude/skills", "fourth", home / "gone")
+        res = sm.prune_links(home, root=".dsh/skills")
+        assert res["root"] == ".dsh/skills", res
+        assert [e["name"] for e in res["removed"]] == ["third"], res
+        assert not third.is_symlink() and fourth.is_symlink(), res
+        code, out = cli(home, "prune-links", "--root", ".claude/skills", "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert data["root"] == ".claude/skills", data
+        assert [e["root"] for e in data["removed"]] == [".claude/skills"], data
+        assert not fourth.is_symlink()
+
+        # A known repo adds its project roots to the walk.
+        project_dead = dead_link(repo / ".agents/skills", "project-ghost",
+                                 home / "gone")
+        res = sm.prune_links(home, repo=repo, root=".agents/skills")
+        assert [e["name"] for e in res["removed"]] == ["project-ghost"], res
+        assert not project_dead.is_symlink()
+
+        # An unknown --root is refused with exit 1 and names the root.
+        before = snap(home)
+        refusal(lambda: sm.prune_links(home, root=".elsewhere"),
+                "unknown root: .elsewhere")
+        code, out = cli(home, "prune-links", "--root", ".elsewhere", "--json")
+        assert code == 1, "an unknown --root must be refused"
+        proc = subprocess.run(
+            [sys.executable, str(Path(sm.__file__)), "--home", str(home),
+             "prune-links", "--root", ".elsewhere"],
+            capture_output=True, text=True)
+        assert proc.returncode == 1, proc
+        assert "unknown root: .elsewhere" in proc.stderr, proc.stderr
+        assert snap(home) == before, "a refusal must not change anything"
+
+
 def run():
     run_adopt()
     run_archive()
@@ -562,6 +675,8 @@ def run():
     run_purge_after_archive()
     run_repo_scope()
     run_attach_root()
+    run_scan_bytes()
+    run_prune_links()
     run_copy()
     run_cleanup()
     print("ok: all manage command tests passed")

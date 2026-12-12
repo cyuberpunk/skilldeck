@@ -45,6 +45,10 @@ JSON shapes (stable; the desktop parses these):
   cleanup --json: one object {name, kept, changed: [{root, action}]}. kept is
     the root kept primary; changed lists that root first, then every other root
     with what happened to it, or "skip different" when its content differed.
+  prune-links [--dry-run] --json: one object
+    {root, removed: [{root, name, target}], dryRun, count}. removed lists one
+    dangling link per row with the relative root it was in, its name and the
+    link target; nothing else is touched.
   config --json: {path, global, project, problems}, plus a write object on
     config add|remove: {scope, entry, change, path}.
     scope: "global" or "project", entry: the path as written, change: "added",
@@ -324,6 +328,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 if p.is_dir() and t not in r["project"]:
                     r["project"].append(t)
                     r["links"][t] = "link" if p.is_symlink() else "dir"
+                    r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
                     r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
     for name in list(rows):
@@ -776,6 +781,53 @@ def audit(home: Path) -> list[str]:
                 if p.is_symlink() and not p.exists():
                     bad.append(str(p))
     return bad
+
+
+def _prune_roots(home: Path, repo: Path | None = None) -> list[tuple[Path, str]]:
+    """(directory, relative root) for every root prune-links may clean."""
+    out = []
+    seen = set()
+    candidates = [(home, t) for t in global_targets(home)]
+    if repo is not None:
+        candidates += [(repo, t) for t in project_targets(repo, home)]
+    for base, rel in candidates:
+        key = str(base / rel)
+        if key not in seen:
+            seen.add(key)
+            out.append((base / rel, rel))
+    return out
+
+
+def prune_links(home: Path, repo: Path | None = None, root: str | None = None,
+                dry_run: bool = False) -> dict:
+    """Remove skill links whose target is gone, and nothing else.
+
+    scan() reports those rows as scope "broken" at zero bytes; removing the link
+    is the whole repair. A real folder and a link that resolves are never
+    touched, and the library, the archive and the pool are never walked.
+    """
+    roots = _prune_roots(home, repo)
+    clean = _clean_root(root) if root is not None else None
+    if root is not None:
+        if clean is None:
+            raise SystemExit(f"invalid root: {root}")
+        roots = [(d, rel) for d, rel in roots if rel == clean]
+        if not roots:
+            known = ", ".join(sorted({rel for _d, rel in _prune_roots(home, repo)}))
+            raise SystemExit(f"unknown root: {clean}; known roots: {known}")
+    removed = []
+    for d, rel in roots:
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if not (p.is_symlink() and not p.exists()):
+                continue
+            removed.append({"root": rel, "name": p.name,
+                            "target": os.readlink(p)})
+            if not dry_run:
+                p.unlink()
+    return {"root": clean, "removed": removed, "dryRun": dry_run,
+            "count": len(removed)}
 
 
 # ---------------------------------------------------------------- manage
@@ -2453,6 +2505,13 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
+    pl = sub.add_parser("prune-links")
+    pl.add_argument("--root", default=None,
+                    help="limit the walk to this known relative root")
+    pl.add_argument("--dry-run", action="store_true", dest="dry_run")
+    pl.add_argument("--json", action="store_true", dest="json")
+    pl.add_argument("--repo", default=None,
+                    help="also walk the project roots of this repository")
 
     sub.add_parser("serve-mcp")
 
@@ -2645,6 +2704,16 @@ def main(argv=None) -> int:
     elif a.cmd == "audit":
         bad = audit(home)
         print("\n".join(bad) if bad else "no dangling links")
+    elif a.cmd == "prune-links":
+        repo = Path(a.repo).resolve() if a.repo else None
+        res = prune_links(home, repo, a.root, a.dry_run)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            for item in res["removed"]:
+                print(f"{item['root']}/{item['name']} -> {item['target']}")
+            print(f"{'would remove' if res['dryRun'] else 'removed'} "
+                  f"{res['count']} dangling link(s)")
     elif a.cmd == "serve-mcp":
         return serve_mcp(home)
     elif a.cmd == "config":
