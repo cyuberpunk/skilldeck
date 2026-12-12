@@ -138,13 +138,61 @@ Rules:
 - Archived, disabled and broken entries stay visible with a chip. Nothing is
   hidden by a successful action.
 
-## Open questions for the owner
+## Owner answers (2026-12-12)
 
-1. Default add target: is `~/.agents/skills` (project: `<repo>/.agents/skills`)
-   the right default, or should the app remember the last chosen root and use it?
-2. Uninstall: keep the hard delete, or move the copy to the archive first and
-   purge on a second action?
-3. Enabling a skill whose recorded project root is gone: relink only global, or
-   ask for the repository first?
-4. MCP: should disabling a server also drop it from a profile, or only from the
-   agent config?
+1. Add target: the app remembers the last root the user picked, and the value
+   stays editable in settings. The initial default is ~/.agents/skills
+   (project: <repo>/.agents/skills).
+2. Uninstall is two steps: Uninstall moves the copy to the archive, Purge
+   (separate action, extra confirm) removes the archived copy for good.
+   This is the delete path and it now matches CONSTRAINTS: nothing is lost in
+   one press.
+3. MCP toggles live at agent config level: disabling a server edits that
+   agent's config only. Profiles are not touched.
+
+## Uninstall, step by step
+
+```
+select skill
+   |
+   v
+Uninstall (confirm lists every path)
+   |  archive <name>       library copy -> archive, links removed
+   v
+skill listed under archived with a state chip
+   |
+   v
+Purge (second confirm: this cannot be undone)
+   |  purge <name> --yes   archived copy removed, entry dropped
+   v
+gone from the list
+```
+
+## When the missing project root case happens
+
+The recorded root of an archived skill can disappear or change scope while it
+is archived. Four ways:
+
+```
+1  repo deleted        enable -> recorded root not on disk -> skip, report
+2  repo moved/renamed  enable -> recorded path gone      -> skip, report
+3  scope switched      enable from repo B -> repo A root not current -> skip
+4  folder replaced     a real folder now sits there      -> skip, never clobber
+```
+
+In every case the skill comes back globally, the skipped root is named in the
+status line, and the inspector offers Link to root so the user can put it back
+where they want it. Nothing is created silently.
+
+## MCP at agent config level
+
+```
+MCP servers view
+   |  Disable server
+   v
+engine writes that agent's config only (server marked disabled or removed
+from its list); profiles untouched; schema cost tile drops
+```
+
+Profiles stay a library of desired sets. Applying a profile later may re-enable
+a server, and the confirm step says so.
