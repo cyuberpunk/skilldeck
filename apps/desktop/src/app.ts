@@ -431,6 +431,34 @@ function wire(): void {
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
   });
+  root.querySelectorAll<HTMLElement>("[data-manage]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const action = button.dataset.manage ?? "";
+      const name = state.selected.skills;
+      if (!name) return;
+      if (action === "disable" || action === "uninstall") {
+        if (!window.confirm(`Archive ${name}? The library copy moves to the archive and its links are removed.`)) return;
+        void skills.disableSkill(name).then(render);
+        return;
+      }
+      if (action === "adopt") { void skills.adoptRoot(name, button.dataset.root ?? "").then(render); return; }
+      if (action === "copy-link") { void skills.copyToRoot(name, "link").then(render); return; }
+      if (action === "copy-folder") { void skills.copyToRoot(name, "copy").then(render); return; }
+      if (action === "cleanup") { void skills.cleanupRoots(name, true).then(render); return; }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-archived]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const name = button.dataset.name ?? "";
+      if (!name) return;
+      if (button.dataset.archived === "purge") {
+        if (!window.confirm(`Purge ${name}? The archived copy is deleted and cannot be restored.`)) return;
+        void skills.purgeArchived(name).then(render);
+        return;
+      }
+      void skills.enableSkill(name).then(render);
+    });
+  });
   root.querySelectorAll<HTMLElement>("[data-link-toggle]").forEach((toggle) => {
     toggle.addEventListener("click", (event) => {
       event.stopPropagation();

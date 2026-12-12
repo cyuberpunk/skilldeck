@@ -1,5 +1,5 @@
 import type { Skill } from "../engine";
-import { attachSkill, detachSkill, engine, loadSkills, openPath, sortedSkills, state } from "../engine";
+import { adoptFolder, archiveSkill, attachSkill, cleanupSkill, copySkill, detachSkill, engine, loadArchived, loadSkills, openPath, purgeSkill, sortedSkills, state, unarchiveSkill } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
 import { icon, scopeIcon } from "../ui/icons";
@@ -9,6 +9,7 @@ import { tableHead, tableRow } from "../ui/table";
 
 export async function load(): Promise<void> {
   await loadSkills();
+  await loadArchived();
 }
 
 // ---------------------------------------------------------------- skills
@@ -94,6 +95,7 @@ export function render(): string {
     groups.set(groupKey, [...(groups.get(groupKey) ?? []), skill]);
   }
 
+  const archivedGroup = state.archived.length === 0 ? "" : `<div class="group archived"><div class="section"><span class="path">archived</span><span class="meta">${state.archived.length} skills · restorable</span></div>${state.archived.map((row) => `<div class="folder archived-row"><span class="m">${scopeIcon("off", 12)}</span><span class="p">${esc(row.name)}</span><span class="k">${row.exists ? "archived" : "missing"}</span><button class="pill" data-archived="enable" data-name="${esc(row.name)}">Enable</button><button class="pill" data-archived="purge" data-name="${esc(row.name)}">Purge</button></div>`).join("")}</div>`;
   const list = rows.length === 0
     ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
     : [...groups.entries()].map(([scope, items]) => {
@@ -108,12 +110,14 @@ export function render(): string {
             `<span class="where">${folders(s)} agent${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
           ], attrs);
-        }).join("");
+        }).join("") + archivedGroup;
         const rest = items.length - ROW_LIMIT;
         const tail = rest > 0 ? `<p class="list-tail">${rest} more skills in this group</p>` : "";
         const closed = state.collapsed.includes(scope);
         return `<div class="group" data-closed="${closed}">${head}${closed ? "" : body}${closed ? "" : tail}</div>`;
       }).join("");
+
+
 
   const roots = selected ? knownRoots(selected) : [];
   const linked = selected ? linkedRoots(selected).length : 0;
@@ -138,6 +142,12 @@ export function render(): string {
     <p class="hint">Toggling a root links or unlinks that one root. The library copy is never deleted.</p>
     ${label(`active in · ${linked} of ${roots.length}`)}
     <div class="insp-actions">
+      <button class="pill" data-manage="disable">Disable</button>
+      <button class="pill" data-manage="adopt" data-root="${esc(adoptTarget())}">Adopt real folder</button>
+      <button class="pill" data-manage="copy-link">Copy as link</button>
+      <button class="pill" data-manage="copy-folder">Copy as folder</button>
+      <button class="pill" data-manage="cleanup">Cleanup</button>
+      <button class="pill" data-manage="uninstall">Uninstall</button>
       <button class="pill" id="add-agent-root">Add another agent</button>
       <button class="pill" id="open-skill-folder" data-path="${esc(target)}">${icon("redo-circle", 12)} Open folder</button>
       <button class="pill" id="open-import">Import</button>
@@ -187,4 +197,89 @@ export async function openFolder(path: string): Promise<void> {
   } catch (err) {
     state.error = String(err);
   }
+}
+
+// ---------------------------------------------------------------- management
+
+const DEFAULT_ROOT = ".agents/skills";
+
+export function addRoot(): string {
+  return localStorage.getItem("skilldeck-add-root") ?? DEFAULT_ROOT;
+}
+
+export function saveAddRoot(root: string): void {
+  localStorage.setItem("skilldeck-add-root", root);
+  state.notice = `new skills land in ${root}`;
+}
+
+function repoArg(): string | undefined {
+  return state.scope === "global" ? undefined : state.scope;
+}
+
+export async function disableSkill(name: string): Promise<void> {
+  try {
+    const res = await archiveSkill(name, repoArg());
+    state.notice = `archived ${res.name} to ${res.path}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export async function enableSkill(name: string): Promise<void> {
+  try {
+    const res = await unarchiveSkill(name, repoArg());
+    const skipped = res.skipped?.length ? ` skipped ${res.skipped.join(", ")}` : "";
+    state.notice = `restored ${res.name}${skipped}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export async function purgeArchived(name: string): Promise<void> {
+  try {
+    const res = await purgeSkill(name, true);
+    state.notice = `purged ${res.name}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export function adoptTarget(): string {
+  const selected = state.skills.find((item) => item.name === state.selected.skills);
+  if (!selected) return "";
+  return knownRoots(selected).find((root) => selected.links?.[root] !== "link" && linkedRoots(selected).includes(root)) ?? "";
+}
+
+export async function adoptRoot(name: string, root: string): Promise<void> {
+  try {
+    const res = await adoptFolder(name, root);
+    state.notice = res.moved ? `adopted ${root} into the library` : `nothing to adopt in ${root}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export async function copyToRoot(name: string, mode: "link" | "copy"): Promise<void> {
+  try {
+    await copySkill(name, addRoot(), mode);
+    state.notice = `${mode === "copy" ? "copied" : "linked"} ${name} to ${addRoot()}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+export async function cleanupRoots(name: string, apply: boolean): Promise<void> {
+  try {
+    const res = await cleanupSkill(name, addRoot(), ".", !apply);
+    const lines = res.changed.map((change) => `${change.root}: ${change.action}`).join("; ");
+    state.notice = `${apply ? "cleaned" : "plan"} ${res.name}, kept ${res.kept}: ${lines}`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
 }
