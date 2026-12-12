@@ -30,6 +30,21 @@ JSON shapes (stable; the desktop parses these):
     kind: "folder" or "git", found: one row per skill folder with its source
     path and action "add", "would-add" or "skip", cloned: true when a git
     source was cloned into a temp dir instead of read from a local folder.
+  adopt --json: one object {name, root, moved, linked}. moved is true when the
+    real folder became the library copy, linked is true when the root entry is a
+    symlink at the library afterwards.
+  archive|unarchive --json: one object {name, path, links}. path is the archive
+    folder on archive and the library folder on unarchive; links are the root
+    entries that were removed or relinked. unarchive adds skipped: the recorded
+    roots whose entry is now a real folder it left alone.
+  delete --json: one object {name, removed, dryRun}. removed is every path the
+    command removed or would remove; dryRun is true without --yes, where nothing
+    is deleted and the CLI exits 1 after printing the plan.
+  copy --json: one object {name, root, action}. action is "linked", "ok" for a
+    link that already pointed at the library, or "copied" for a real folder.
+  cleanup --json: one object {name, kept, changed: [{root, action}]}. kept is
+    the root kept primary; changed lists that root first, then every other root
+    with what happened to it, or "skip different" when its content differed.
   config --json: {path, global, project, problems}, plus a write object on
     config add|remove: {scope, entry, change, path}.
     scope: "global" or "project", entry: the path as written, change: "added",
@@ -55,6 +70,7 @@ JSON shapes (stable; the desktop parses these):
 """
 import argparse
 import datetime
+import filecmp
 import json
 import os
 import shutil
@@ -221,6 +237,7 @@ def load_state(home: Path) -> dict:
     st.setdefault("whitelist", {"skills": [], "mcp": []})
     st["whitelist"].setdefault("skills", [])
     st["whitelist"].setdefault("mcp", [])
+    st.setdefault("archived", {})
     st.setdefault("mcpCache", {})
     st.setdefault("usage", {"window": "30d", "files": {}, "counts": {}, "perRepo": {}})
     return st
@@ -263,9 +280,11 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
         return bodies[key]
 
     lib = library_root(home)
+    arch = archive_library(home)
     if lib.is_dir():
         for p in sorted(lib.iterdir()):
-            if p.name.startswith("."):
+            # The archive folder holds archived copies, not a skill of its own.
+            if p.name.startswith(".") or p == arch:
                 continue
             r = row(p.name)
             r["library"] = (p / "SKILL.md").is_file()
@@ -690,6 +709,11 @@ def set_global(home: Path, name: str, on: bool, tolerate_real: bool = False) -> 
 
 
 def archive(home: Path, name: str) -> str:
+    """Legacy single-copy archive under .dsh/skill-archive.
+
+    The CLI archive command is archive_skill(), which records roots in state so
+    unarchive can relink them; this stays for callers already on the old layout.
+    """
     validate_name(name, "skill")
     src = library_root(home) / name
     dst = home / ARCHIVE / name
@@ -752,6 +776,352 @@ def audit(home: Path) -> list[str]:
                 if p.is_symlink() and not p.exists():
                     bad.append(str(p))
     return bad
+
+
+# ---------------------------------------------------------------- manage
+
+ARCHIVE_LIB = ".agents/library/archive"
+
+
+def archive_library(home: Path) -> Path:
+    return home / ARCHIVE_LIB
+
+
+def _entry_root(home: Path, repo: Path, root: str) -> tuple[Path, str]:
+    """(agent root directory, cleaned relative root) for one named --root."""
+    clean, scope = _root_scope(home, repo, root)
+    return (home if scope == "global" else repo) / clean, clean
+
+
+def _global_root(home: Path, root: str) -> tuple[Path, str]:
+    """(directory, cleaned root) for a user-level root, refusing anything else."""
+    clean = _clean_root(root)
+    if clean is None:
+        raise SystemExit(f"invalid root: {root}")
+    known = global_targets(home)
+    if clean not in known:
+        raise SystemExit(f"unknown root: {clean}; global roots: {', '.join(known)}")
+    return home / clean, clean
+
+
+def _agent_roots(home: Path, repo: Path | None = None) -> list[tuple[Path, str, str]]:
+    """(base, relative root, scope) for every agent root this home/repo writes."""
+    roots = [(home, t, "global") for t in global_targets(home)]
+    if repo is not None:
+        roots += [(repo, t, "project") for t in project_targets(repo, home)]
+    return roots
+
+
+def _link_roots(home: Path, repo: Path | None = None) -> list[Path]:
+    """Every directory that can hold an entry for a skill: library first."""
+    out = [library_root(home)]
+    for base, rel, _scope in _agent_roots(home, repo):
+        d = base / rel
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def _links_to(home: Path, target: Path, repo: Path | None = None) -> list[Path]:
+    """Entries in the library and every agent root that point at target."""
+    want = os.path.realpath(target)
+    out: list[Path] = []
+    for d in _link_roots(home, repo):
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if p not in out and p.is_symlink() and os.path.realpath(p) == want:
+                out.append(p)
+    return out
+
+
+def _same_tree(a: Path, b: Path) -> bool:
+    """Same regular files with the same bytes, wherever the folders came from."""
+    if not (a.is_dir() and b.is_dir()):
+        return False
+    stack = [filecmp.dircmp(Path(os.path.realpath(a)), Path(os.path.realpath(b)))]
+    while stack:
+        cmp = stack.pop()
+        if cmp.left_only or cmp.right_only or cmp.funny_files:
+            return False
+        _match, mismatch, errors = filecmp.cmpfiles(
+            cmp.left, cmp.right, cmp.common_files, shallow=False)
+        if mismatch or errors:
+            return False
+        stack.extend(cmp.subdirs.values())
+    return True
+
+
+def _refuse_not_skill(path: Path) -> None:
+    """A skill folder is SKILL.md with frontmatter; anything else is refused."""
+    skill_md = path / "SKILL.md"
+    if not skill_md.is_file():
+        raise SystemExit(f"refuse: {path} has no SKILL.md")
+    try:
+        text = skill_md.read_text(encoding="utf8", errors="replace")
+    except OSError as exc:
+        raise SystemExit(f"refuse: cannot read {skill_md}: {exc}") from exc
+    lines = [line.strip() for line in text.splitlines()]
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        raise SystemExit(f"refuse: {skill_md} has no frontmatter")
+
+
+def adopt(home: Path, name: str, repo: Path, root: str) -> dict:
+    """Move a real skill folder from an agent root into the library, then link it.
+
+    The library keeps the name: an existing library copy is never overwritten. A
+    real folder with the same content is replaced by the link, and one that
+    differs is left alone with a refusal. Nothing leaves the machine: the folder
+    either becomes the library copy or stays where it is.
+    """
+    validate_name(name, "skill")
+    d, rel = _entry_root(home, repo, root)
+    dst = d / name
+    if dst.is_symlink():
+        raise SystemExit(f"refuse: {dst} is already a symlink")
+    if not dst.exists():
+        raise SystemExit(f"refuse: no skill folder at {dst}")
+    if not dst.is_dir():
+        raise SystemExit(f"refuse: {dst} is not a folder")
+    _refuse_not_skill(dst)
+    lib = library_root(home) / name
+    if lib.is_symlink():
+        raise SystemExit(f"refuse: library path {lib} is a symlink")
+    if lib.exists():
+        if not lib.is_dir():
+            raise SystemExit(f"refuse: library path {lib} is not a folder")
+        if not _same_tree(dst, lib):
+            raise SystemExit(
+                f"refuse: library {lib} holds a different folder; it is kept and "
+                f"{dst} is left alone")
+        shutil.rmtree(dst)
+        moved = False
+    else:
+        lib.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(dst), str(lib))
+        moved = True
+    os.symlink(lib, dst)
+    return {"name": name, "root": rel, "moved": moved, "linked": True}
+
+
+def archive_skill(home: Path, name: str, root: str | None = None,
+                  force: bool = False) -> dict:
+    """Move a library copy into the archive and unlink every root pointing at it.
+
+    A link named after another skill points at the same folder; removing it would
+    break that skill's entry, so it is refused unless force is set. Only the
+    roots that actually had a link are recorded, so unarchive relinks exactly
+    what was there and not a root that never loaded the skill.
+    """
+    validate_name(name, "skill")
+    lib = library_root(home) / name
+    if not lib.is_dir():
+        raise SystemExit(f"not in library: {lib}")
+    st = load_state(home)
+    if name in (st.get("archived") or {}):
+        raise SystemExit(f"refuse: {name} is already archived")
+    if root is not None:
+        d, rel = _global_root(home, root)
+        visited = [(d, rel)]
+    else:
+        visited = [(home / t, t) for t in global_targets(home)]
+    all_links = _links_to(home, lib)
+    others = [p for p in all_links if p.name != name]
+    if others and not force:
+        raise SystemExit(
+            f"refuse: {lib} is linked by another skill: "
+            + ", ".join(str(p) for p in others) + "; rerun with --force to take them")
+    dirs = [d for d, _rel in visited]
+    links = [p for p in all_links if p.parent in dirs]
+    if root is not None and not links:
+        raise SystemExit(f"refuse: no link to {name} in {rel}")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = archive_library(home) / f"{name}-{stamp}"
+    n = 1
+    while dest.exists():
+        dest = archive_library(home) / f"{name}-{stamp}-{n}"
+        n += 1
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(lib), str(dest))
+    removed = []
+    for p in links:
+        p.unlink()
+        removed.append(str(p))
+    # Absolute: unarchive resolves these without knowing the current directory.
+    roots = [str(d) for d, _rel in visited if any(p.parent == d for p in links)]
+    st["archived"][name] = {
+        "name": name,
+        "path": str(dest),
+        "roots": roots,
+        "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    save_state(home, st)
+    return {"name": name, "path": str(dest), "links": removed}
+
+
+def unarchive_skill(home: Path, name: str, root: str | None = None) -> dict:
+    """Put an archived library copy back and relink the roots archive recorded."""
+    validate_name(name, "skill")
+    st = load_state(home)
+    ent = (st.get("archived") or {}).get(name)
+    if not ent:
+        raise SystemExit(f"not archived: {name}")
+    if not ent.get("path"):
+        raise SystemExit(f"refuse: {name} is archived without a recorded path")
+    src = Path(ent["path"])
+    if not src.is_dir():
+        raise SystemExit(f"refuse: archived folder is gone: {src}")
+    lib = library_root(home) / name
+    if lib.exists() or lib.is_symlink():
+        raise SystemExit(f"refuse: library already has {lib}")
+    lib.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(lib))
+    if root is not None:
+        roots = [str(_global_root(home, root)[0])]
+    else:
+        roots = list(ent.get("roots") or [])
+    links, skipped = [], []
+    for value in roots:
+        d = Path(value)
+        dst = d / name
+        if dst.is_symlink():
+            dst.unlink()
+        elif dst.exists():
+            skipped.append(str(dst))
+            continue
+        d.mkdir(parents=True, exist_ok=True)
+        os.symlink(lib, dst)
+        links.append(str(dst))
+    st["archived"].pop(name, None)
+    if not st["archived"]:
+        st.pop("archived")
+    save_state(home, st)
+    return {"name": name, "path": str(lib), "links": links, "skipped": skipped}
+
+
+def delete_skill(home: Path, name: str, yes: bool = False) -> dict:
+    """Remove a skill for good: library copy, archived copy, and every link to it.
+
+    Without yes this only reports the plan, because the library copy is the one
+    the skill was installed from. Links are removed, real folders in agent roots
+    are not touched, and the name is dropped from state so nothing points at a
+    skill that is gone. A whitelisted skill is refused; unwhitelist it first.
+    """
+    validate_name(name, "skill")
+    _refuse_whitelisted(home, name)
+    lib = library_root(home) / name
+    st = load_state(home)
+    ent = (st.get("archived") or {}).get(name)
+    targets: list[Path] = []
+    if lib.exists() or lib.is_symlink():
+        targets.append(lib)
+        targets += [p for p in _links_to(home, lib) if p != lib]
+    if ent and ent.get("path"):
+        dest = Path(ent["path"])
+        if dest.exists() or dest.is_symlink():
+            targets.append(dest)
+    removed = [str(p) for p in targets]
+    if not removed:
+        raise SystemExit(f"refuse: {name} is not in the library, archived, or linked")
+    if not yes:
+        return {"name": name, "removed": removed, "dryRun": True}
+    for p in targets:
+        if p.is_symlink() or p.is_file():
+            p.unlink()
+        elif p.is_dir():
+            shutil.rmtree(p)
+    st["favorites"] = [f for f in st.get("favorites") or [] if f != name]
+    tags = st.get("tags") or {}
+    tags.pop(name, None)
+    st["tags"] = tags
+    if st.get("archived"):
+        st["archived"].pop(name, None)
+        if not st["archived"]:
+            st.pop("archived")
+    save_state(home, st)
+    return {"name": name, "removed": removed, "dryRun": False}
+
+
+def copy_skill(home: Path, name: str, repo: Path, to: str,
+               as_copy: bool = False) -> dict:
+    """Link a library skill into another agent root, or copy it as a real folder.
+
+    A copy never overwrites: an existing entry is a refusal, and a link refuses a
+    real folder the engine did not create.
+    """
+    validate_name(name, "skill")
+    src = library_root(home) / name
+    if not src.is_dir():
+        raise SystemExit(f"not in library: {src}")
+    d, rel = _entry_root(home, repo, to)
+    dst = d / name
+    if as_copy:
+        if dst.exists() or dst.is_symlink():
+            raise SystemExit(f"refuse: {dst} already exists; a copy never overwrites")
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, dst, symlinks=False)
+        return {"name": name, "root": rel, "action": "copied"}
+    return {"name": name, "root": rel, "action": _ensure_link(dst, src)}
+
+
+def cleanup_skill(home: Path, name: str, repo: Path, keep: str,
+                  dry_run: bool = False, force: bool = False) -> dict:
+    """Keep one root primary and collapse the roots that hold the same skill.
+
+    The kept root is adopted into the library when it holds a real folder, so the
+    library owns the single copy. A duplicate symlink is removed; a duplicate
+    real folder is moved to the backup root first and replaced with a symlink, so
+    its content stays recoverable. A root whose content differs is left alone
+    unless force is set.
+    """
+    validate_name(name, "skill")
+    kept_dir, keep_rel = _entry_root(home, repo, keep)
+    keep_dst = kept_dir / name
+    lib = library_root(home) / name
+    if keep_dst.is_symlink():
+        if not keep_dst.exists():
+            raise SystemExit(f"refuse: {keep_dst} is a broken symlink")
+        if not lib.is_dir():
+            raise SystemExit(f"refuse: library has no {name}; keep a real folder to adopt")
+        kept_action = "kept"
+    elif keep_dst.is_dir():
+        if lib.is_dir() and not _same_tree(keep_dst, lib):
+            raise SystemExit(
+                f"refuse: library {lib} holds a different folder; it is kept and "
+                f"{keep_dst} is left alone")
+        kept_action = "would-adopt" if dry_run else "adopted"
+        if not dry_run:
+            adopt(home, name, repo, keep)
+    elif keep_dst.exists():
+        raise SystemExit(f"refuse: {keep_dst} is not a folder")
+    else:
+        raise SystemExit(f"refuse: no entry for {name} at {keep_dst}")
+    ref = lib if lib.is_dir() else keep_dst
+    changed = [{"root": keep_rel, "action": kept_action}]
+    for base, rel, _scope in _agent_roots(home, repo):
+        p = base / rel / name
+        if p.parent == kept_dir:
+            continue
+        if not p.is_symlink() and not p.exists():
+            continue
+        same = p.exists() and _same_tree(p, ref)
+        if not same and not force:
+            changed.append({"root": rel, "action": "skip different"})
+            continue
+        if p.is_symlink():
+            if not dry_run:
+                p.unlink()
+            changed.append({"root": rel,
+                            "action": "would-remove" if dry_run else "removed"})
+            continue
+        if not dry_run:
+            backup = _backup_dir(home, name)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(p), str(backup))
+            os.symlink(lib, p)
+        changed.append({"root": rel,
+                        "action": "would-replace" if dry_run else "replaced"})
+    return {"name": name, "kept": keep_rel, "changed": changed}
 
 
 # ---------------------------------------------------------------- profiles
@@ -1954,8 +2324,46 @@ def main(argv=None) -> int:
     g = sub.add_parser("global")
     g.add_argument("name")
     g.add_argument("state", choices=["on", "off"])
-    for c in ("archive", "restore"):
-        sub.add_parser(c).add_argument("name")
+    sub.add_parser("restore").add_argument("name")
+    ar = sub.add_parser("archive")
+    ar.add_argument("name")
+    ar.add_argument("--root", default=None,
+                    help="only this known user-level root")
+    ar.add_argument("--force", action="store_true",
+                    help="also remove links another skill's name points at")
+    ar.add_argument("--json", action="store_true", dest="json")
+    ua = sub.add_parser("unarchive")
+    ua.add_argument("name")
+    ua.add_argument("--root", default=None, help="only this root")
+    ua.add_argument("--json", action="store_true", dest="json")
+    op = sub.add_parser("adopt")
+    op.add_argument("name")
+    op.add_argument("repo", nargs="?", default=".")
+    op.add_argument("--root", required=True,
+                    help="agent root that holds the real folder")
+    op.add_argument("--json", action="store_true", dest="json")
+    dl = sub.add_parser("delete")
+    dl.add_argument("name")
+    dl.add_argument("--yes", action="store_true", help="delete; without it, only report")
+    dl.add_argument("--json", action="store_true", dest="json")
+    cp = sub.add_parser("copy")
+    cp.add_argument("name")
+    cp.add_argument("repo", nargs="?", default=".")
+    cp.add_argument("--to", required=True, metavar="ROOT",
+                    help="agent root to write the link or copy into")
+    mode = cp.add_mutually_exclusive_group()
+    mode.add_argument("--link", action="store_true", dest="link")
+    mode.add_argument("--copy", action="store_true", dest="copy")
+    cp.add_argument("--json", action="store_true", dest="json")
+    cl = sub.add_parser("cleanup")
+    cl.add_argument("name")
+    cl.add_argument("repo", nargs="?", default=".")
+    cl.add_argument("--keep", required=True, metavar="ROOT",
+                    help="agent root kept as the primary")
+    cl.add_argument("--dry-run", action="store_true", dest="dry_run")
+    cl.add_argument("--force", action="store_true",
+                    help="also collapse a root whose content differs")
+    cl.add_argument("--json", action="store_true", dest="json")
     rp = sub.add_parser("repair")
     rp.add_argument("--yes", action="store_true", help="apply; without it, only report")
     sub.add_parser("audit")
@@ -2082,7 +2490,54 @@ def main(argv=None) -> int:
     elif a.cmd == "global":
         print("\n".join(set_global(home, a.name, a.state == "on")))
     elif a.cmd == "archive":
-        print(archive(home, a.name))
+        res = archive_skill(home, a.name, a.root, a.force)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"archived {a.name} -> {res['path']}")
+            for p in res["links"]:
+                print(f"unlinked {p}")
+    elif a.cmd == "unarchive":
+        res = unarchive_skill(home, a.name, a.root)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"restored {a.name} -> {res['path']}")
+            for p in res["links"]:
+                print(f"linked {p}")
+            for p in res["skipped"]:
+                print(f"skip real dir {p}")
+    elif a.cmd == "adopt":
+        res = adopt(home, a.name, Path(a.repo).resolve(), a.root)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            where = "moved into library" if res["moved"] else "library copy kept"
+            print(f"adopted {a.name}: {where}; linked {res['root']}/{a.name}")
+    elif a.cmd == "delete":
+        res = delete_skill(home, a.name, a.yes)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            verb = "would remove" if res["dryRun"] else "removed"
+            for p in res["removed"]:
+                print(f"{verb} {p}")
+            if res["dryRun"]:
+                print("refuse: nothing deleted; rerun with --yes")
+        if res["dryRun"]:
+            raise SystemExit(1)
+    elif a.cmd == "copy":
+        res = copy_skill(home, a.name, Path(a.repo).resolve(), a.to, a.copy)
+        print(json.dumps(res, indent=2) if a.json
+              else f"{res['action']} {res['root']}/{a.name}")
+    elif a.cmd == "cleanup":
+        res = cleanup_skill(home, a.name, Path(a.repo).resolve(), a.keep,
+                            a.dry_run, a.force)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            for item in res["changed"]:
+                print(f"{item['action']:14} {item['root']}")
     elif a.cmd == "restore":
         print(restore(home, a.name))
     elif a.cmd == "audit":

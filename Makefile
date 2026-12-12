@@ -9,6 +9,7 @@ build:
 
 test:
 	python3 $(ENGINE)/test_skill_manager.py
+	python3 $(ENGINE)/test_manage.py
 	python3 $(ENGINE)/test_agents.py
 	python3 $(ENGINE)/test_repair.py
 	python3 $(ENGINE)/test_targets.py
