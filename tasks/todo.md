@@ -217,12 +217,12 @@ DEPS: P2 complete. FILES: src/ui/empty.ts, src/ui/error.ts, src/ui/icons.ts, sty
 
 ## Phase 4: Hardening and release preparation (no release)
 
-### [ ] P4-T01 Frontend unit tests
+### [x] P4-T01 Frontend unit tests
 ACCEPT: vitest is installed with a jsdom free node environment; pure helpers in ui/ and the grouping and filtering functions used by views have tests that fail when the function is emptied; a make target and the Desktop Build CI job run them.
 VERIFY: run the new test command; deliberately break one helper and confirm a failing test; make test; make check-constraints.
 DEPS: P3. FILES: package.json, vitest.config.ts, src/**/*.test.ts, Makefile, .github/workflows/ci.yml. SCOPE: M. DEPENDENCY: vitest, approved.
 
-### [ ] P4-T02 Expand Rust bridge tests
+### [x] P4-T02 Expand Rust bridge tests
 ACCEPT: tests cover engine missing, non zero exit, stderr surfaced verbatim, JSON passthrough for all view commands, and open folder argument safety.
 VERIFY: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml; break the resolver and confirm a failing test; make test.
 DEPS: P2-T05, P3-T01. FILES: src-tauri/src/lib.rs. SCOPE: S.

@@ -195,8 +195,93 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard};
+
+    // Process env is global and tests run in parallel, so every test that reads
+    // or writes HOME or SKILLDECK_ENGINE holds this lock.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn env_lock() -> MutexGuard<'static, ()> {
+        ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    // Puts the previous value back on drop, so a failed assert cannot leak the
+    // change into another test.
+    struct EnvVar {
+        key: &'static str,
+        previous: Option<OsString>,
+    }
+
+    impl EnvVar {
+        fn set(key: &'static str, value: Option<&str>) -> Self {
+            let previous = std::env::var_os(key);
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+            Self { key, previous }
+        }
+    }
+
+    impl Drop for EnvVar {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                Some(value) => std::env::set_var(self.key, &value),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "skilldeck-rust-test-{}-{label}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn utf8(path: &Path) -> &str {
+        path.to_str().expect("utf8 path")
+    }
+
+    #[test]
+    fn engine_path_prefers_the_env_var_then_the_repo_copy() {
+        let _lock = env_lock();
+        let home = temp_dir("engine-path-home");
+        let _home = EnvVar::set("HOME", Some(utf8(&home)));
+
+        let override_file = temp_dir("engine-path-override").join("engine.py");
+        std::fs::write(&override_file, "").expect("write override");
+        {
+            let _engine = EnvVar::set("SKILLDECK_ENGINE", Some(utf8(&override_file)));
+            assert_eq!(
+                super::engine_path().expect("engine from SKILLDECK_ENGINE"),
+                override_file
+            );
+        }
+
+        let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packages/engine/skill_manager.py");
+        assert!(dev.is_file(), "repo engine missing: {dev:?}");
+        let expected = dev.canonicalize().expect("canonical repo engine");
+        {
+            let _engine = EnvVar::set("SKILLDECK_ENGINE", None);
+            assert_eq!(
+                super::engine_path().expect("engine from the repo copy"),
+                expected
+            );
+        }
+    }
+
     #[test]
     fn engine_commands_return_json() {
+        // engine_path reads SKILLDECK_ENGINE, so this waits out the env tests.
+        let _lock = env_lock();
         for args in [
             vec!["scan", "--json"],
             vec!["mcp", "list", "--json"],
@@ -217,11 +302,53 @@ mod tests {
     }
 
     #[test]
+    fn run_engine_passes_args_and_home_through() {
+        let home = temp_dir("scan-json-home");
+        let args = vec!["scan".to_string(), "--json".to_string()];
+        let out = super::run_engine(&args, Some(utf8(&home))).expect("scan --json");
+        let trimmed = out.trim();
+        assert!(
+            trimmed.starts_with('[') && trimmed.ends_with(']'),
+            "scan --json is not a JSON array: {trimmed}"
+        );
+        assert_eq!(trimmed, "[]", "--json on an empty temp home");
+    }
+
+    #[test]
+    fn run_engine_returns_stderr_when_the_engine_fails() {
+        let home = temp_dir("scan-fail-home");
+        let args = vec!["scan".to_string(), "--bogus-flag".to_string()];
+        let err = super::run_engine(&args, Some(utf8(&home)))
+            .expect_err("a bogus flag must fail the engine call");
+        assert!(
+            err.contains("unrecognized arguments: --bogus-flag"),
+            "stderr text missing from the error: {err}"
+        );
+    }
+
+    #[test]
     fn save_text_rejects_paths_that_escape_the_download_folder() {
         for name in ["../etc/passwd", "a/b.csv", "", ".."] {
             let err = super::save_text(name.to_string(), "x".to_string()).unwrap_err();
             assert!(err.contains("bad export name"), "{name}: {err}");
         }
+    }
+
+    #[test]
+    fn save_text_writes_the_file_into_downloads() {
+        let _lock = env_lock();
+        let home = temp_dir("save-text-home");
+        let _home = EnvVar::set("HOME", Some(utf8(&home)));
+
+        let content = "name,count\nalpha,2\n";
+        let returned =
+            super::save_text("report.csv".to_string(), content.to_string()).expect("save_text");
+        let expected = home.join("Downloads").join("report.csv");
+        assert_eq!(returned, expected.to_string_lossy());
+        assert_eq!(
+            std::fs::read_to_string(&expected).expect("read saved file"),
+            content
+        );
     }
 
     #[test]
