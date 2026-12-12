@@ -436,7 +436,7 @@ function wire(): void {
       event.stopPropagation();
       const rootPath = toggle.dataset.linkToggle ?? "";
       const linked = toggle.dataset.on === "true";
-      void skills.toggleLink(state.selected.skills, rootPath, linked).then(render);
+      void skills.toggleLink(state.selected.skills, rootPath, linked, toggle.dataset.link === "true").then(render);
     });
   });
   document.getElementById("open-skill-folder")?.addEventListener("click", () => {

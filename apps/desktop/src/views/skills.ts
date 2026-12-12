@@ -40,11 +40,9 @@ function folderRow(skill: Skill, root: string): string {
   const link = linked && skill.links?.[root] === "link";
   const glyph = link ? icon("link-circle", 12) : icon("folder", 12);
   const kind = linked ? (link ? "link" : "dir") : "off";
-  // A real folder is not a link, so there is nothing to switch: report it as a
-  // dir chip instead of a control that silently does nothing.
-  const toggle = link
-    ? `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`
-    : `<button class="toggle" role="switch" aria-label="${esc(root)} is a real folder" disabled aria-checked="true"></button>`;
+  // Every root row keeps a live switch. A real folder reports what happened when
+  // the engine refuses to unlink it, instead of a control that cannot be pressed.
+  const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" data-link="${link}" aria-checked="${linked}"></button>`;
   return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
 }
 
@@ -169,10 +167,13 @@ export async function toggleFavorite(name: string): Promise<void> {
   await loadSkills();
 }
 
-export async function toggleLink(name: string, root: string, on: boolean): Promise<void> {
+export async function toggleLink(name: string, root: string, on: boolean, link = true): Promise<void> {
   try {
     const res = on ? await detachSkill(name, root) : await attachSkill(name, root);
     state.notice = res.actions[0] ?? "";
+    if (!link && !res.actions.length) {
+      state.notice = `${root} is a real folder, not a link, so there is nothing to detach`;
+    }
   } catch (err) {
     state.error = String(err);
   }
