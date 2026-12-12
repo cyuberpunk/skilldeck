@@ -1,8 +1,8 @@
 import type { View } from "./engine";
-import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, sortedSkills, state } from "./engine";
+import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, setScope, sortedSkills, state } from "./engine";
 import { errorBlock } from "./ui/empty";
 import { esc } from "./ui/format";
-import { brandMark, icon } from "./ui/icons";
+import { brandMark, icon, scopeIcon, scopeMeaning } from "./ui/icons";
 import * as accessView from "./views/agent-access";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
@@ -61,16 +61,11 @@ function scopeCounts(): Record<string, number> {
 }
 
 function legend(counts: Record<string, number>): string {
+  // The mark carries its meaning in a tooltip, since an icon alone does not
+  // explain what "pool" or "broken" mean.
   return LEGEND_TONES.map((tone) =>
-    `<div class="legend"><span class="mark" data-tone="${tone}">${legendMark(tone)}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
+    `<div class="legend" tabindex="0" data-hint="${esc(scopeMeaning(tone))}" aria-label="${esc(tone)}: ${esc(scopeMeaning(tone))}"><span class="mark" data-tone="${tone}">${scopeIcon(tone, 12)}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
   ).join("");
-}
-
-// Icon fonts are not shipped, so the marks that used Nerd glyphs come from
-// Reicon as SVG. Global and link are confirmed; the rest still use the map.
-function legendMark(tone: string): string {
-  if (tone === "global") return icon("earth", 12);
-  return scopeMark[tone] ?? "";
 }
 
 // Module state for the popover so typing in its filter does not reset on render.

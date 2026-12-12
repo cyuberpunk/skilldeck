@@ -152,6 +152,10 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 .prow .pdesc { font: 400 var(--text-xs)/1 var(--font-ui); color: var(--color-ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow .pcount, .prow .pmcp { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); text-align: right; }
 .icon { display: inline-block; vertical-align: -2px; }
+.legend { position: relative; }
+.legend[data-hint]::after { content: attr(data-hint); position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; z-index: 30; width: 190px; padding: 6px 8px; border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-overlay); color: var(--color-ink-dim); font: 400 var(--text-xs)/1.4 var(--font-ui); opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+.legend[data-hint]:hover::after, .legend[data-hint]:focus-visible::after { opacity: 1; }
+.legend:focus-visible { outline: 1px solid var(--color-line-strong); outline-offset: 2px; border-radius: 6px; }
 .error-banner { display: flex; align-items: center; gap: 12px; margin: 12px 24px 0; padding: 10px 12px; border: 1px solid var(--color-danger); border-radius: 10px; background: color-mix(in srgb, var(--color-danger) 12%, transparent); font: 400 var(--text-xs)/1.4 var(--font-ui); color: var(--color-ink); }
 .error-banner .label { font: 600 var(--text-label)/1 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-danger); }
 .error-banner .text { flex: 1; overflow-wrap: anywhere; }

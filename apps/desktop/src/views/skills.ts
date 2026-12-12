@@ -2,7 +2,7 @@ import type { Skill } from "../engine";
 import { attachSkill, detachSkill, engine, loadSkills, openPath, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
-import { icon } from "../ui/icons";
+import { icon, scopeIcon } from "../ui/icons";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -86,7 +86,7 @@ export function render(): string {
         const body = items.slice(0, ROW_LIMIT).map((s) => {
           const mark = s.scope === "both" ? "both" : folders(s) === 1 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
-          const glyph = mark === "both" ? "●" : mark === "link" ? icon("link-circle", 12) : "";
+          const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
             `<span class="mark ${mark}">${s.favorite ? '<span class="star">★</span>' : glyph}</span>`,
             `<span class="name">${esc(s.name)}</span>`,
