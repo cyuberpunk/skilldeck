@@ -254,27 +254,27 @@ DEPS: none. FILES: SPEC-packaging.md. SCOPE: S.
 - [ ] Release decision left to the owner, nothing pushed or tagged
 
 
-### [ ] M1 Adopt a real folder into the library (engine)
+### [x] M1 Adopt a real folder into the library (engine)
 ACCEPT: adopt <name> [repo] --root <root> moves a real folder into the library and replaces the root with a symlink; it refuses a symlink, a folder without skill frontmatter, and an occupied library path, each with a plain message.
 VERIFY: python3 packages/engine/test_manage.py covers adopt success and all three refusals on a temp home; make test; make check-constraints.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: S.
 
-### [ ] M2 Archive and unarchive (engine)
+### [x] M2 Archive and unarchive (engine)
 ACCEPT: archive <name> --root <root> moves the library copy to .agents/library/archive/<name>, removes every symlink to it and records it in state; unarchive restores the folder and relinks the recorded roots.
 VERIFY: test_manage.py asserts the folder moves, links are gone, state records it, and unarchive restores both; make test.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: S.
 
-### [ ] M3 Delete with a preview (engine)
+### [x] M3 Delete with a preview (engine)
 ACCEPT: delete <name> without --yes lists what would be removed and changes nothing; with --yes it removes the library copy and every symlink to it, and drops it from state.
 VERIFY: test_manage.py asserts the preview leaves the tree untouched and the real run removes copy and links; make test.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: S.
 
-### [ ] M4 Copy or move a skill to another agent root (engine)
+### [x] M4 Copy or move a skill to another agent root (engine)
 ACCEPT: copy <name> --to <root> --link creates a symlink and --copy makes a real folder copy; both refuse an existing target; move removes the link in the old root after the new one exists.
 VERIFY: test_manage.py covers link, real copy, existing target refusal, and move leaving exactly one root; make test.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: S.
 
-### [ ] M5 Cleanup duplicated roots with one primary (engine)
+### [x] M5 Cleanup duplicated roots with one primary (engine)
 ACCEPT: cleanup <name> [repo] --keep <root> [--dry-run] reports and then applies: the kept root stays primary, identical duplicate roots become symlinks, a differing root is refused unless --force.
 VERIFY: test_manage.py asserts dry run changes nothing, the real run converts one duplicate, and a differing root is refused; make test.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: M.
