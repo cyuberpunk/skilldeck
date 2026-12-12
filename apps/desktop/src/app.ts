@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { addRepo, loadProfiles, loadRepos, loadVersions, root, scopeLabel, scopeMark, setScope, state } from "./engine";
+import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
@@ -95,7 +95,7 @@ function popover(): string {
   return `<div class="scope-pop" role="dialog" aria-label="Choose scope">
     <label class="search"><input id="scope-filter" placeholder="Search repositories" value="${esc(scopeQuery)}"><kbd>⌘O</kbd></label>
     <div class="scope-list">${list || '<p class="hint">No repository matches.</p>'}</div>
-    <div class="scope-add"><input class="edit-input" id="repo-path" placeholder="Add repo: absolute folder path"><button class="pill" id="add-repo">Add</button></div>
+    <div class="scope-add"><button class="pill" id="browse-repo">Choose folder</button><input class="edit-input" id="repo-path" placeholder="or type an absolute folder path"><button class="pill" id="add-repo">Add</button></div>
   </div>`;
 }
 
@@ -247,6 +247,14 @@ function wire(): void {
       .then(() => { state.notice = `repo added: ${path}`; render(); })
       .catch((err) => { state.error = String(err); render(); });
   };
+  document.getElementById("browse-repo")?.addEventListener("click", () => {
+    void pickFolder()
+      .then((picked) => {
+        if (!picked) return;
+        return addRepo(picked).then(() => loadRepos()).then(() => { state.notice = `repo added: ${picked}`; render(); });
+      })
+      .catch((err) => { state.error = String(err); render(); });
+  });
   document.getElementById("add-repo")?.addEventListener("click", submitRepo);
   document.getElementById("repo-path")?.addEventListener("keydown", (event) => {
     if ((event as KeyboardEvent).key === "Enter") submitRepo();

@@ -157,10 +157,38 @@ fn save_text(name: String, text: String) -> Result<String, String> {
     Ok(target.to_string_lossy().to_string())
 }
 
+/// Turn an osascript choose folder result into a path, or None when the user
+/// cancelled. Kept separate from the call so both branches are testable.
+fn parse_choose_folder(stdout: &str, stderr: &str) -> Result<Option<String>, String> {
+    let trimmed = stdout.trim();
+    if !trimmed.is_empty() {
+        let path = trimmed.trim_end_matches('/').to_string();
+        return Ok(Some(path));
+    }
+    if stderr.contains("User canceled") || stderr.contains("-128") {
+        return Ok(None);
+    }
+    Err(format!("folder picker failed: {}", stderr.trim()))
+}
+
+/// Native folder picker through osascript, so no Tauri plugin and no webview
+/// permission is involved.
+#[tauri::command]
+fn pick_folder() -> Result<Option<String>, String> {
+    let output = Command::new("osascript")
+        .args(["-e", "POSIX path of (choose folder with prompt \"Add a repository\")"])
+        .output()
+        .map_err(|err| format!("could not start osascript: {err}"))?;
+    parse_choose_folder(
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine, open_path, copy_path, save_text])
+        .invoke_handler(tauri::generate_handler![engine, open_path, copy_path, save_text, pick_folder])
         .run(tauri::generate_context!())
         .expect("error while running skilldeck desktop");
 }
@@ -194,6 +222,19 @@ mod tests {
             let err = super::save_text(name.to_string(), "x".to_string()).unwrap_err();
             assert!(err.contains("bad export name"), "{name}: {err}");
         }
+    }
+
+    #[test]
+    fn parse_choose_folder_handles_path_and_cancel() {
+        assert_eq!(
+            super::parse_choose_folder("/Users/me/repo/\n", "").unwrap(),
+            Some("/Users/me/repo".to_string())
+        );
+        assert_eq!(
+            super::parse_choose_folder("", "execution error: User canceled. (-128)").unwrap(),
+            None
+        );
+        assert!(super::parse_choose_folder("", "boom").is_err());
     }
 
     #[test]

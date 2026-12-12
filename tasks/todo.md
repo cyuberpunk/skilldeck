@@ -174,7 +174,7 @@ DEPS: P2-T09, P1-T02. FILES: src/views/profile-edit.ts, src/ui/checkbox.ts, src/
 
 ## Phase 3: New flows
 
-### [ ] P3-T01 Repo switcher
+### [x] P3-T01 Repo switcher
 ACCEPT: matches WOMhTWYpxx and xcImdqHRU4: context chip shows PROJECT repo or GLOBAL with repo count and caret on every screen; popover with search, Global pinned first, recent, all repositories, check on active, keyboard up/down/enter, escape close, cmd+O open, choice persisted; Add repo CTA opens the Tauri dialog plugin folder picker and calls the engine, with a typed path fallback when the picker is unavailable.
 VERIFY: with twelve fake repos in a temp state, search filters, Global selects global scope and every view rescans, relaunch keeps the choice; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T04, P1-T01, P1-T05. FILES: src/views/repo-switcher.ts, src/app.ts, src/engine.ts, src-tauri/Cargo.toml, src-tauri/capabilities/default.json. SCOPE: M. DEPENDENCY: tauri-plugin-dialog, approved.
