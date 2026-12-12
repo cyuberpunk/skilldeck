@@ -141,3 +141,62 @@ Write scopes are disjoint per lane. The shell lane owns shared files; views neve
 1. Session rail item has no frame. Plan hides it behind the feature flag until designed.
 2. Light theme small amber text contrast. Either accept it or add --color-accent-ink.
 3. Engine packaging inside a bundled app: sidecar or current discovery order. Deferred to the packaging delta spec.
+
+
+## Phase 5: Skill management (owner request, 2026-12-12)
+
+The app currently reads state and can only detach an existing symlink, so a skill whose
+agent root holds a real folder cannot be managed at all. This phase makes the desktop a
+management surface while keeping the engine the only writer.
+
+Architecture decisions for this phase:
+
+1. Every management action is one engine command with --json, a dry run where it is
+   destructive, and a plain refusal message. TypeScript never touches a symlink or a folder.
+2. Disable is archive, not delete: the library copy moves to .agents/library/archive/<name>
+   and the links are removed, so enabling again is unarchive and never a reinstall.
+3. A real folder is adopted, never silently deleted: the folder moves into the library and
+   its place becomes a symlink. The engine refuses a folder it did not create.
+4. Delete is the only hard delete and requires --yes from the CLI and a confirm step in the UI.
+5. Cleanup treats one root as primary and converts the other identical roots into symlinks.
+   A root whose content differs is refused unless --force.
+6. Archived and disabled skills stay listed with a state chip, so management is reversible
+   from the same screen.
+
+Dependency graph:
+
+```
+M1 adopt --+
+M2 archive +--> M6 bridge wrappers --> M7 inspector actions --> M8 states, docs, shots
+M3 delete  +
+M4 copy    +
+M5 cleanup +
+```
+
+M1 to M5 are independent engine commands and can be built in parallel by separate agents
+because each owns one subparser and one test function. M6 to M8 are sequential.
+
+### Checkpoint after M1 to M5
+- [ ] python3 packages/engine/test_manage.py passes on a temp home
+- [ ] make test and make check-constraints pass
+- [ ] No command writes outside the given home
+
+### Checkpoint after M7
+- [ ] Every action reports the engine message in the status bar
+- [ ] Delete asks for confirmation and lists what it will remove
+
+Risks:
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| A real folder with local edits is adopted and the user expected a copy | High | adopt refuses when the destination exists; the message names both paths |
+| Archive hides a skill the user still relies on | Medium | archived skills stay listed with a chip and one press restores them |
+| Cleanup converts a root the user wanted as a real copy | Medium | --dry-run first, and the UI shows the planned actions before applying |
+| Delete removes data the CLI cannot restore | High | preview list plus --yes plus UI confirm; no trash mode in this phase |
+
+Open questions for the owner:
+
+1. Should delete move to the macOS Trash instead of unlinking, so it stays recoverable?
+2. Where should the archive live: ~/.agents/library/archive (proposed) or a sibling of the library?
+3. Should cleanup convert duplicates into symlinks (proposed) or remove them outright?
+4. Does move mean relink (link removed from the old root) or keep both roots linked?
