@@ -27,7 +27,8 @@ function skill(name: string, scope: string, tags: string[] = [], owner = ""): Sk
     favorite: false,
     tags,
     bytes: 0,
-    bodyBytes: 0,
+    source: "",
+  bodyBytes: 0,
     links: {},
   };
 }

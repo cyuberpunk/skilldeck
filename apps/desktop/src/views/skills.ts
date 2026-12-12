@@ -52,11 +52,27 @@ function groupHeader(key: string, items: Skill[]): string {
     for (const root of [...skill.global, ...skill.project]) roots.set(root, (roots.get(root) ?? 0) + 1);
     for (const owner of skill.owners ?? []) if (!owner.includes("/")) agents.add(owner);
   }
-  // The root most of the group sits in names the section; the rest is the meta line.
-  const root = [...roots.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? key;
-  const total = items.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
+  // Global reads as one word. A repository group reads as the path it lives at,
+  // so exactly one directory line is shown.
+  const root = [...roots.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  const repoName = state.scope === "global" ? "" : (state.scope.split("/").filter(Boolean).pop() ?? "");
+  const dir = key === "global"
+    ? "global"
+    : repoName && root
+      ? `/${esc(repoName)}/${esc(root.replace(/^\./, ""))}`
+      : esc(root || key);
+  const total = items.reduce((sum, item) => sum + bytesTokens(item.bytes), 0);
   const names = [...agents].sort().map(esc).join(", ");
-  return `<div class="section"><span class="path">${esc(root)}${names ? ` <span class="agents">${names}</span>` : ""}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
+  return `<div class="section"><span class="path">${dir}${names ? ` <span class="agents">${names}</span>` : ""}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
+}
+
+// Collection groups read as owner/bundle, lower case with dashes for spaces.
+function collectionKey(skill: Skill): string {
+  const raw = (skill.source || skill.owner || "local").toLowerCase().trim();
+  const cleaned = raw.replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "");
+  const parts = cleaned.split("/").filter(Boolean);
+  const tail = parts.length >= 2 ? parts.slice(-2).join("/") : cleaned;
+  return tail.replace(/\s+/g, "-").replace(/[()]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "") || "local";
 }
 
 function segButton(group: string, label: string): string {
@@ -75,7 +91,7 @@ export function render(): string {
   const selected = state.skills.find((s) => s.name === state.selected.skills);
   const groups = new Map<string, Skill[]>();
   for (const skill of rows) {
-    const key = state.group === "flat" ? "" : state.group === "collection" ? skill.owner || "local" : skill.scope;
+    const key = state.group === "flat" ? "" : state.group === "collection" ? collectionKey(skill) : skill.scope;
     groups.set(key, [...(groups.get(key) ?? []), skill]);
   }
 
@@ -88,9 +104,9 @@ export function render(): string {
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
           const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
-            `<span class="mark ${mark}">${s.favorite ? icon("heart2", 12) : glyph}</span>`,
+            `<span class="mark ${mark}"${mark === "link" ? ' title="linked: this agent folder points at the library copy"' : ""}>${s.favorite ? icon("heart2", 12) : glyph}</span>`,
             `<span class="name">${esc(s.name)}</span>`,
-            `<span class="where">${folders(s)} folder${folders(s) === 1 ? "" : "s"}</span>`,
+            `<span class="where">${folders(s)} agent${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
           ], attrs);
         }).join("");

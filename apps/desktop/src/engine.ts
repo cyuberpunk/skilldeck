@@ -13,6 +13,7 @@ export type Skill = {
   favorite: boolean;
   tags: string[];
   bytes: number;
+  source: string;
   bodyBytes: number;
   links: Record<string, string>;
 };

@@ -21,6 +21,14 @@ function dayOf(stamp: number): string {
   return stamp ? new Date(stamp * 1000).toLocaleDateString() : "unknown";
 }
 
+function shortId(id: string): string {
+  return id.length > 12 ? id.slice(0, 8) : id;
+}
+
+function clock(stamp: number): string {
+  return stamp ? new Date(stamp * 1000).toLocaleTimeString() : "unknown";
+}
+
 export function render(): string {
   const data = state.usage;
   const totals = data?.totals;
@@ -41,9 +49,8 @@ export function render(): string {
   const body = [...byDay.entries()].slice(0, 14).map(([day, rows]) => {
     const head = `<div class="section"><span class="path">${esc(day)}</span><span class="meta">${rows.length} sessions · ${human(rows.reduce((n, s) => n + s.tokensIn + s.tokensOut, 0))} tok</span></div>`;
     const list = rows.slice(0, 12).map((s) => tableRow("use", [
-      `<span class="sname">${esc(s.id)}</span>`,
-      `<span class="strans">${esc(when(s.when))}</span>`,
-      `<span class="calls">${s.calls}</span>`,
+      `<span class="sname">${esc(shortId(s.id))}</span>`,
+      `<span class="strans">${esc(clock(s.when))}</span>`,
       `<span class="share">${human(s.tokensIn + s.tokensOut)}</span>`,
     ], `data-select="usage" data-name="${esc(s.id)}" data-selected="${s.id === state.selected.usage}"`)).join("");
     const rest = rows.length - 12;
@@ -78,7 +85,7 @@ export function render(): string {
       <div class="stat"><span class="label">sessions</span><span class="value">${totals?.sessions ?? 0}</span><span class="hint">transcripts read</span></div>
       <div class="stat"><span class="label">cache hit</span><span class="value">${percent(cacheRatio)}</span><span class="hint">of input tokens</span></div>
     </div>
-    <div class="list">${tableHead("use-head", ["session", "when", "calls", "tokens"])}<div class="rows">${sessions.length === 0 ? emptyBlock("No sessions in this window.", "Run an agent session that calls a skill, then press r.") : body}</div></div>
+    <div class="list">${tableHead("use-head", ["session", "when", "tokens"])}<div class="rows">${sessions.length === 0 ? emptyBlock("No sessions in this window.", "Run an agent session that calls a skill, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
 

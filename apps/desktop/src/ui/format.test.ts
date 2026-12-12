@@ -15,7 +15,8 @@ function skill(global: string[], project: string[]): Skill {
     favorite: false,
     tags: [],
     bytes: 0,
-    bodyBytes: 0,
+    source: "",
+  bodyBytes: 0,
     links: {},
   };
 }
