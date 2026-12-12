@@ -936,34 +936,20 @@ moon run :install     # make install
 
 ## Desktop app (Tauri)
 
-`apps/desktop` is a Tauri 2 shell with a Vite frontend, built from the Doop
-design: the same tokens, the same three panes, dark and light. It reads and
-writes through the Python engine, so it never touches symlinks itself.
-
-Five views: **Skills** (favorite, inspect, filter), **MCP** (toggle a server,
-see its schema cost), **Agents** (detected agents and the roots they read), **Versions**
-(upstream status per skill) and **Usage** (calls per skill from session transcripts).
-Numbers 1 to 5 switch, r reloads, f stars the selected skill.
+`apps/desktop` is a Tauri 2 shell with a plain TypeScript frontend, and the
+Python engine stays the only writer. macOS only for now, unsigned, no installer.
 
 ```bash
-# once, from the repo root
-pnpm install --ignore-scripts   # esbuild ships a platform binary, no postinstall needed
-
-# run the app with hot reload
-pnpm -C apps/desktop tauri dev
-
-# typecheck and build the frontend only
+pnpm install --ignore-scripts
+pnpm -C apps/desktop check && pnpm -C apps/desktop test
 pnpm -C apps/desktop build
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+make desktop-app   # then open the .app it prints
 ```
 
-The shell finds the engine the same way the binary does: `SKILLDECK_ENGINE`
-first, then `packages/engine/skill_manager.py` in the repo, then the copy under
-`~/.agents/library`. Bundling is off for now (`bundle.active: false`), so `tauri
-build` produces an unsigned app without an installer.
-
-Design tokens come from the Doop canvas and live in
-`apps/desktop/src/styles/tokens.css`; change them there, not in frame CSS.
+Open `apps/desktop/src-tauri/target/debug/bundle/macos/skilldeck.app`, not the
+bare binary: macOS takes the Dock icon from the bundle. Python 3.10 or newer is
+required at runtime. Requirements, screens, assets and limits:
+[docs/desktop.md](docs/desktop.md).
 
 ## How to develop
 

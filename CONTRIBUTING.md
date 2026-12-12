@@ -29,6 +29,8 @@ make install
 
 Note: `Makefile` sets `GOCACHE` and `GOPATH` inside the repo directory so builds work inside sandboxed environments where `~/go` is read-only.
 
+**Desktop changes.** Run all four desktop gates before you report done: `make check-constraints`, `make test`, `cargo test` in `apps/desktop/src-tauri`, and `pnpm -C apps/desktop test`. Add a screenshot under `docs/shots` for any visual change, in both themes when colour or layout moves. The engine stays the only writer: the Rust bridge gets one engine command and four OS actions (`open_path`, `copy_path`, `save_text`, `pick_folder`), so do not add a second writer in Rust or TypeScript. Build and run notes are in [docs/desktop.md](docs/desktop.md).
+
 ## Branch & release workflow
 
 - Direct pushes to `main` are blocked by branch protection. Every change goes through a feature branch and Pull Request into `main`.

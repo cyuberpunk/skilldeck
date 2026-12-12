@@ -237,7 +237,7 @@ ACCEPT: no macOS CI job. A written checklist in docs/desktop-verify.md covers ca
 VERIFY: run the checklist on the owner machine end to end and record the versions and results at the bottom of the file; make check-constraints.
 DEPS: P4-T02. FILES: docs/desktop-verify.md. SCOPE: S. NOTE: macOS runners cost minutes and docker cannot build a macOS app.
 
-### [ ] P4-T05 Documentation
+### [x] P4-T05 Documentation
 ACCEPT: README documents the desktop app screens, keyboard map, engine discovery, and the token only rule; CONTRIBUTING names the shell against view file split and the lane rule; DESIGN.md and SPEC.md status lines updated.
 VERIFY: docs read clean, no em dashes, every command in them runs; make check-constraints.
 DEPS: P3. FILES: README.md, CONTRIBUTING.md, DESIGN.md, SPEC.md. SCOPE: M.
