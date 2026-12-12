@@ -2,6 +2,7 @@ import type { Skill } from "../engine";
 import { attachSkill, detachSkill, engine, loadSkills, openPath, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
+import { icon } from "../ui/icons";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -37,7 +38,7 @@ function knownRoots(skill: Skill): string[] {
 function folderRow(skill: Skill, root: string): string {
   const linked = linkedRoots(skill).includes(root);
   const link = linked && skill.links?.[root] === "link";
-  const glyph = link ? "↪" : "▣";
+  const glyph = link ? icon("link-circle", 12) : "▣";
   const kind = linked ? (link ? "link" : "dir") : "off";
   const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`;
   return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
@@ -85,7 +86,7 @@ export function render(): string {
         const body = items.slice(0, ROW_LIMIT).map((s) => {
           const mark = s.scope === "both" ? "both" : folders(s) === 1 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
-          const glyph = mark === "both" ? "●" : mark === "link" ? "↪" : "";
+          const glyph = mark === "both" ? "●" : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
             `<span class="mark ${mark}">${s.favorite ? '<span class="star">★</span>' : glyph}</span>`,
             `<span class="name">${esc(s.name)}</span>`,

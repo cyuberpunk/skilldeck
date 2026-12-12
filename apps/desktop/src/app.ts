@@ -2,7 +2,7 @@ import type { View } from "./engine";
 import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, sortedSkills, state } from "./engine";
 import { errorBlock } from "./ui/empty";
 import { esc } from "./ui/format";
-import { brandMark } from "./ui/icons";
+import { brandMark, icon } from "./ui/icons";
 import * as accessView from "./views/agent-access";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
@@ -62,8 +62,15 @@ function scopeCounts(): Record<string, number> {
 
 function legend(counts: Record<string, number>): string {
   return LEGEND_TONES.map((tone) =>
-    `<div class="legend"><span class="mark" data-tone="${tone}">${scopeMark[tone] ?? ""}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
+    `<div class="legend"><span class="mark" data-tone="${tone}">${legendMark(tone)}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
   ).join("");
+}
+
+// Icon fonts are not shipped, so the marks that used Nerd glyphs come from
+// Reicon as SVG. Global and link are confirmed; the rest still use the map.
+function legendMark(tone: string): string {
+  if (tone === "global") return icon("earth", 12);
+  return scopeMark[tone] ?? "";
 }
 
 // Module state for the popover so typing in its filter does not reset on render.
@@ -139,7 +146,7 @@ function render(): void {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
       <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
-      <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b> ${esc(scopeLabel())} <span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">▾</span></button>
+      <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b> ${esc(scopeLabel())} <span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">${icon("angle-down", 14)}</span></button>
       ${state.scopeOpen ? popover() : ""}
       <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
     </header>
