@@ -25,14 +25,19 @@ def mk(path: Path, body: str | None = None, extra: dict | None = None) -> Path:
     return path
 
 
-def link(home: Path, root: str, name: str) -> Path:
-    d = home / root
+def project_link(home: Path, repo: Path, root: str, name: str) -> Path:
+    """A link to the library copy at repo/root/name."""
+    d = repo / root
     d.mkdir(parents=True, exist_ok=True)
     dst = d / name
     if dst.is_symlink():
         dst.unlink()
     os.symlink(home / sm.LIBRARY / name, dst)
     return dst
+
+
+def link(home: Path, root: str, name: str) -> Path:
+    return project_link(home, home, root, name)
 
 
 def snap(home: Path) -> list[str]:
@@ -252,14 +257,21 @@ def run_delete():
         assert "delta" not in sm.load_state(home)["favorites"]
         refusal(lambda: sm.delete_skill(home, "delta", True), "not in the library")
 
-        # An archived copy is removed too, and dropped from state.
+        # Delete refuses an archived skill: uninstall is archive then purge, so
+        # the two commands never remove the same copy.
         mk(home / sm.LIBRARY / "zeta")
         sm.archive_skill(home, "zeta")
         archived = sm.load_state(home)["archived"]["zeta"]["path"]
-        res = sm.delete_skill(home, "zeta", True)
-        assert archived in res["removed"], res
-        assert not Path(archived).exists()
-        assert "zeta" not in sm.load_state(home).get("archived", {})
+        refusal(lambda: sm.delete_skill(home, "zeta", True), "use purge")
+        refusal(lambda: sm.delete_skill(home, "zeta"), "use purge")
+        assert Path(archived).is_dir(), "delete must not touch the archived copy"
+        assert "zeta" in sm.load_state(home)["archived"]
+
+        # The dry run points at the two step flow instead of --yes.
+        mk(home / sm.LIBRARY / "eta")
+        code, out = cli(home, "delete", "eta")
+        assert code == 1, out
+        assert "archive eta, then purge eta --yes" in out, out
 
 
 def run_copy():
@@ -362,10 +374,194 @@ def run_cleanup():
         assert set(data["changed"][0]) == {"root", "action"}, data
 
 
+def run_purge_gate():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "eta")
+        link(home, ".dsh/skills", "eta")
+        sm.archive_skill(home, "eta")
+        archived = sm.load_state(home)["archived"]["eta"]["path"]
+        before = snap(home)
+
+        # Without --yes purge only reports the plan and exits 1, like delete.
+        code, out = cli(home, "purge", "eta", "--json")
+        assert code == 1, "purge without --yes must refuse"
+        data = json.loads(out)
+        assert set(data) == {"name", "path", "dryRun", "purged"}, data
+        assert data["dryRun"] is True and data["purged"] is False, data
+        assert data["name"] == "eta" and data["path"] == archived, data
+        assert snap(home) == before, "a dry run must not change anything"
+
+        code, out = cli(home, "purge", "eta")
+        assert code == 1 and archived in out and "rerun with --yes" in out, out
+        assert snap(home) == before, "a dry run must not change anything"
+
+        # Only an archived copy can be purged, and the refusal names the state.
+        mk(home / sm.LIBRARY / "theta")
+        refusal(lambda: sm.purge_skill(home, "theta", True),
+                "not archived; it is in the library")
+        refusal(lambda: sm.purge_skill(home, "ghost", True),
+                "not archived; it is not installed")
+        assert (home / sm.LIBRARY / "theta").is_dir(), "a live copy is never purged"
+
+        # The whitelist protects the archived copy too, as it does for delete.
+        mk(home / sm.LIBRARY / "omega")
+        sm.wl_add(home, "skills", "omega")
+        sm.archive_skill(home, "omega")
+        refusal(lambda: sm.purge_skill(home, "omega", True), "whitelisted")
+        assert Path(sm.load_state(home)["archived"]["omega"]["path"]).is_dir()
+
+
+def run_purge_after_archive():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "zeta")
+        link(home, ".dsh/skills", "zeta")
+        link(home, ".claude/skills", "zeta")
+
+        # Step one keeps a copy, step two removes it and its state record.
+        sm.archive_skill(home, "zeta")
+        archived = sm.load_state(home)["archived"]["zeta"]["path"]
+        assert Path(archived).is_dir(), "the archive step keeps the copy"
+        res = sm.purge_skill(home, "zeta", True)
+        assert res == {"name": "zeta", "path": archived,
+                       "dryRun": False, "purged": True}, res
+        assert not Path(archived).exists(), "the purged copy is gone"
+        assert "zeta" not in sm.load_state(home)["archived"], "the state entry is dropped"
+        assert not (home / sm.LIBRARY / "zeta").exists()
+        for root in (".dsh/skills", ".claude/skills"):
+            assert not (home / root / "zeta").is_symlink(), root
+        refusal(lambda: sm.purge_skill(home, "zeta", True), "not archived")
+
+        # CLI success keeps the documented JSON shape.
+        mk(home / sm.LIBRARY / "eta")
+        sm.archive_skill(home, "eta")
+        code, out = cli(home, "purge", "eta", "--yes", "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert set(data) == {"name", "path", "dryRun", "purged"}, data
+        assert data["dryRun"] is False and data["purged"] is True, data
+
+
+def run_repo_scope():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "sigma")
+        link(home, ".dsh/skills", "sigma")
+        project_link(home, repo, ".agents/skills", "sigma")
+        project_link(home, repo, ".claude/skills", "sigma")
+
+        res = sm.archive_skill(home, "sigma", repo=repo)
+        assert sorted(res["links"]) == sorted([
+            str(repo / ".agents/skills/sigma"),
+            str(repo / ".claude/skills/sigma")]), res
+        assert not (repo / ".agents/skills/sigma").is_symlink()
+        assert not (repo / ".claude/skills/sigma").is_symlink()
+        assert (home / ".dsh/skills/sigma").is_symlink(), "global links must stay"
+        ent = sm.load_state(home)["archived"]["sigma"]
+        assert sorted(ent["roots"]) == sorted([
+            str(repo / ".agents/skills"), str(repo / ".claude/skills")]), ent
+
+        back = sm.unarchive_skill(home, "sigma", repo=repo)
+        assert sorted(back["links"]) == sorted([
+            str(repo / ".agents/skills/sigma"),
+            str(repo / ".claude/skills/sigma")]), back
+        assert back["skipped"] == [], back
+        assert (repo / ".agents/skills/sigma").is_symlink()
+        assert (repo / ".claude/skills/sigma").is_symlink()
+        assert (home / ".dsh/skills/sigma").is_symlink()
+        assert "sigma" not in sm.load_state(home)["archived"]
+
+        # unarchive --repo leaves the recorded roots of another repo alone.
+        other = Path(tmp) / "other"
+        other.mkdir()
+        sm.archive_skill(home, "sigma", repo=repo)
+        back = sm.unarchive_skill(home, "sigma", repo=other)
+        assert back["links"] == [], back
+        assert (home / ".dsh/skills/sigma").is_symlink()
+        assert not (repo / ".agents/skills/sigma").is_symlink()
+
+        # A repo with no project link still archives the library copy.
+        mk(home / sm.LIBRARY / "tau")
+        res = sm.archive_skill(home, "tau", repo=repo)
+        assert res["links"] == [], res
+        assert not (home / sm.LIBRARY / "tau").exists()
+
+        # CLI shapes for the two repo scoped commands.
+        mk(home / sm.LIBRARY / "upsilon")
+        project_link(home, repo, ".agents/skills", "upsilon")
+        code, out = cli(home, "archive", "upsilon", "--repo", str(repo), "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert set(data) == {"name", "path", "links"}, data
+        code, out = cli(home, "unarchive", "upsilon", "--repo", str(repo), "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert set(data) == {"name", "path", "links", "skipped"}, data
+        # The CLI resolves --repo, so the recorded roots carry the real path.
+        assert data["links"] == [
+            str(Path(os.path.realpath(repo)) / ".agents/skills/upsilon")], data
+
+
+def run_attach_root():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        (repo / ".opencode/skills").mkdir(parents=True)
+        mk(home / sm.LIBRARY / "alpha")
+        lib = home / sm.LIBRARY / "alpha"
+
+        # Link to root is what the inspector calls: one root, one link.
+        dst = home / ".dsh/skills/alpha"
+        assert sm.attach(home, "alpha", repo, root=".dsh/skills") == [f"linked {dst}"]
+        assert dst.is_symlink() and os.path.realpath(dst) == os.path.realpath(lib)
+
+        # The same call is an ok, not a relink or a second copy.
+        assert sm.attach(home, "alpha", repo, root=".dsh/skills") == [f"ok {dst}"]
+
+        # A project root links into that repo only.
+        pj = repo / ".opencode/skills/alpha"
+        assert sm.attach(home, "alpha", repo, root=".opencode/skills") == [f"linked {pj}"]
+        assert pj.is_symlink() and os.path.realpath(pj) == os.path.realpath(lib)
+
+        # The CLI shape the app reads.
+        code, out = cli(home, "attach", "alpha", str(repo), "--root",
+                        ".opencode/skills", "--json")
+        assert code == 0, out
+        data = json.loads(out)
+        assert set(data) == {"name", "root", "scope", "actions"}, data
+        assert data["root"] == ".opencode/skills" and data["scope"] == "project", data
+        code, out = cli(home, "attach", "alpha", str(repo), "--root",
+                        ".dsh/skills", "--json")
+        assert code == 0, out
+        assert json.loads(out)["scope"] == "global", out
+
+        # A real folder already in the root is refused, never replaced.
+        real = mk(home / ".dsh/skills/beta")
+        mk(home / sm.LIBRARY / "beta")
+        refusal(lambda: sm.attach(home, "beta", repo, root=".dsh/skills"),
+                "refuse: real file/dir exists at")
+        assert not real.is_symlink() and (real / "SKILL.md").is_file()
+
+        refusal(lambda: sm.attach(home, "alpha", repo, root=".elsewhere"), "unknown root")
+        refusal(lambda: sm.attach(home, "nope", repo, root=".dsh/skills"), "not in library")
+
+
 def run():
     run_adopt()
     run_archive()
     run_delete()
+    run_purge_gate()
+    run_purge_after_archive()
+    run_repo_scope()
+    run_attach_root()
     run_copy()
     run_cleanup()
     print("ok: all manage command tests passed")

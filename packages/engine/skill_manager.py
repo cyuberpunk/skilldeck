@@ -835,6 +835,24 @@ def _links_to(home: Path, target: Path, repo: Path | None = None) -> list[Path]:
     return out
 
 
+def _skill_state(home: Path, name: str) -> str:
+    """Plain words for where one skill is, so a refusal can name its state."""
+    if (load_state(home).get("archived") or {}).get(name):
+        return "archived"
+    lib = library_root(home) / name
+    if lib.exists() or lib.is_symlink():
+        return "in the library"
+    if _links_to(home, lib):
+        return "linked from an agent root"
+    return "not installed"
+
+
+def _under(path: str, base: str) -> bool:
+    """True when path is base or below it, after resolving symlinks."""
+    real = os.path.realpath(path)
+    return real == base or real.startswith(base + os.sep)
+
+
 def _same_tree(a: Path, b: Path) -> bool:
     """Same regular files with the same bytes, wherever the folders came from."""
     if not (a.is_dir() and b.is_dir()):
@@ -905,13 +923,16 @@ def adopt(home: Path, name: str, repo: Path, root: str) -> dict:
 
 
 def archive_skill(home: Path, name: str, root: str | None = None,
-                  force: bool = False) -> dict:
+                  force: bool = False, repo: Path | None = None) -> dict:
     """Move a library copy into the archive and unlink every root pointing at it.
 
     A link named after another skill points at the same folder; removing it would
     break that skill's entry, so it is refused unless force is set. Only the
     roots that actually had a link are recorded, so unarchive relinks exactly
-    what was there and not a root that never loaded the skill.
+    what was there and not a root that never loaded the skill. A repo narrows the
+    link work to that repository: only its project links are detached and
+    recorded, global links stay, and a repo with no link is not an error because
+    the library copy is the thing being archived.
     """
     validate_name(name, "skill")
     lib = library_root(home) / name
@@ -920,12 +941,14 @@ def archive_skill(home: Path, name: str, root: str | None = None,
     st = load_state(home)
     if name in (st.get("archived") or {}):
         raise SystemExit(f"refuse: {name} is already archived")
-    if root is not None:
+    if repo is not None:
+        visited = [(repo / t, t) for t in project_targets(repo, home)]
+    elif root is not None:
         d, rel = _global_root(home, root)
         visited = [(d, rel)]
     else:
         visited = [(home / t, t) for t in global_targets(home)]
-    all_links = _links_to(home, lib)
+    all_links = _links_to(home, lib, repo)
     others = [p for p in all_links if p.name != name]
     if others and not force:
         raise SystemExit(
@@ -959,8 +982,14 @@ def archive_skill(home: Path, name: str, root: str | None = None,
     return {"name": name, "path": str(dest), "links": removed}
 
 
-def unarchive_skill(home: Path, name: str, root: str | None = None) -> dict:
-    """Put an archived library copy back and relink the roots archive recorded."""
+def unarchive_skill(home: Path, name: str, root: str | None = None,
+                    repo: Path | None = None) -> dict:
+    """Put an archived library copy back and relink the roots archive recorded.
+
+    A repo relinks only the recorded roots inside that repository. Roots outside
+    it are left alone: the library copy returns to the same path, so a link that
+    archive --repo kept starts working again without being touched.
+    """
     validate_name(name, "skill")
     st = load_state(home)
     ent = (st.get("archived") or {}).get(name)
@@ -978,6 +1007,9 @@ def unarchive_skill(home: Path, name: str, root: str | None = None) -> dict:
     shutil.move(str(src), str(lib))
     if root is not None:
         roots = [str(_global_root(home, root)[0])]
+    elif repo is not None:
+        base = os.path.realpath(repo)
+        roots = [r for r in (ent.get("roots") or []) if _under(r, base)]
     else:
         roots = list(ent.get("roots") or [])
     links, skipped = [], []
@@ -1000,29 +1032,29 @@ def unarchive_skill(home: Path, name: str, root: str | None = None) -> dict:
 
 
 def delete_skill(home: Path, name: str, yes: bool = False) -> dict:
-    """Remove a skill for good: library copy, archived copy, and every link to it.
+    """Remove a live skill for good: library copy and every link to it.
 
     Without yes this only reports the plan, because the library copy is the one
-    the skill was installed from. Links are removed, real folders in agent roots
-    are not touched, and the name is dropped from state so nothing points at a
-    skill that is gone. A whitelisted skill is refused; unwhitelist it first.
+    the skill was installed from. An archived skill is refused, because uninstall
+    is two steps: archive, then purge. So this never removes an archived copy and
+    purge never removes a live one. Links are removed, real folders in agent
+    roots are not touched, and the name is dropped from state so nothing points
+    at a skill that is gone. A whitelisted skill is refused; unwhitelist first.
     """
     validate_name(name, "skill")
     _refuse_whitelisted(home, name)
     lib = library_root(home) / name
     st = load_state(home)
-    ent = (st.get("archived") or {}).get(name)
+    if (st.get("archived") or {}).get(name):
+        raise SystemExit(
+            f"refuse: {name} is archived; use purge to remove the archived copy")
     targets: list[Path] = []
     if lib.exists() or lib.is_symlink():
         targets.append(lib)
         targets += [p for p in _links_to(home, lib) if p != lib]
-    if ent and ent.get("path"):
-        dest = Path(ent["path"])
-        if dest.exists() or dest.is_symlink():
-            targets.append(dest)
     removed = [str(p) for p in targets]
     if not removed:
-        raise SystemExit(f"refuse: {name} is not in the library, archived, or linked")
+        raise SystemExit(f"refuse: {name} is not in the library or linked")
     if not yes:
         return {"name": name, "removed": removed, "dryRun": True}
     for p in targets:
@@ -1034,12 +1066,41 @@ def delete_skill(home: Path, name: str, yes: bool = False) -> dict:
     tags = st.get("tags") or {}
     tags.pop(name, None)
     st["tags"] = tags
-    if st.get("archived"):
-        st["archived"].pop(name, None)
-        if not st["archived"]:
-            st.pop("archived")
     save_state(home, st)
     return {"name": name, "removed": removed, "dryRun": False}
+
+
+def purge_skill(home: Path, name: str, yes: bool = False) -> dict:
+    """Remove the archived copy for good, the second step of uninstall.
+
+    Without yes this only reports the plan, like delete. A skill that is not
+    archived is refused with the state it is in, so purge cannot stand in for
+    delete and the two commands never remove the same copy.
+    """
+    validate_name(name, "skill")
+    _refuse_whitelisted(home, name)
+    st = load_state(home)
+    ent = (st.get("archived") or {}).get(name)
+    if not ent:
+        raise SystemExit(f"refuse: {name} is not archived; it is {_skill_state(home, name)}")
+    if not ent.get("path"):
+        raise SystemExit(f"refuse: {name} is archived without a recorded path")
+    dest = Path(ent["path"])
+    if not yes:
+        return {"name": name, "path": str(dest), "dryRun": True, "purged": False}
+    if dest.is_symlink() or dest.is_file():
+        dest.unlink()
+    elif dest.is_dir():
+        shutil.rmtree(dest)
+    st["favorites"] = [f for f in st.get("favorites") or [] if f != name]
+    tags = st.get("tags") or {}
+    tags.pop(name, None)
+    st["tags"] = tags
+    st["archived"].pop(name, None)
+    if not st["archived"]:
+        st.pop("archived")
+    save_state(home, st)
+    return {"name": name, "path": str(dest), "dryRun": False, "purged": True}
 
 
 def copy_skill(home: Path, name: str, repo: Path, to: str,
@@ -2327,14 +2388,20 @@ def main(argv=None) -> int:
     sub.add_parser("restore").add_argument("name")
     ar = sub.add_parser("archive")
     ar.add_argument("name")
-    ar.add_argument("--root", default=None,
-                    help="only this known user-level root")
+    where = ar.add_mutually_exclusive_group()
+    where.add_argument("--root", default=None,
+                       help="only this known user-level root")
+    where.add_argument("--repo", default=None,
+                       help="only the project links in this repository")
     ar.add_argument("--force", action="store_true",
                     help="also remove links another skill's name points at")
     ar.add_argument("--json", action="store_true", dest="json")
     ua = sub.add_parser("unarchive")
     ua.add_argument("name")
-    ua.add_argument("--root", default=None, help="only this root")
+    where = ua.add_mutually_exclusive_group()
+    where.add_argument("--root", default=None, help="only this root")
+    where.add_argument("--repo", default=None,
+                       help="only the project links in this repository")
     ua.add_argument("--json", action="store_true", dest="json")
     op = sub.add_parser("adopt")
     op.add_argument("name")
@@ -2346,6 +2413,10 @@ def main(argv=None) -> int:
     dl.add_argument("name")
     dl.add_argument("--yes", action="store_true", help="delete; without it, only report")
     dl.add_argument("--json", action="store_true", dest="json")
+    pg = sub.add_parser("purge")
+    pg.add_argument("name")
+    pg.add_argument("--yes", action="store_true", help="purge; without it, only report")
+    pg.add_argument("--json", action="store_true", dest="json")
     cp = sub.add_parser("copy")
     cp.add_argument("name")
     cp.add_argument("repo", nargs="?", default=".")
@@ -2490,7 +2561,8 @@ def main(argv=None) -> int:
     elif a.cmd == "global":
         print("\n".join(set_global(home, a.name, a.state == "on")))
     elif a.cmd == "archive":
-        res = archive_skill(home, a.name, a.root, a.force)
+        repo = Path(a.repo).resolve() if a.repo else None
+        res = archive_skill(home, a.name, a.root, a.force, repo)
         if a.json:
             print(json.dumps(res, indent=2))
         else:
@@ -2498,7 +2570,8 @@ def main(argv=None) -> int:
             for p in res["links"]:
                 print(f"unlinked {p}")
     elif a.cmd == "unarchive":
-        res = unarchive_skill(home, a.name, a.root)
+        repo = Path(a.repo).resolve() if a.repo else None
+        res = unarchive_skill(home, a.name, a.root, repo)
         if a.json:
             print(json.dumps(res, indent=2))
         else:
@@ -2523,7 +2596,18 @@ def main(argv=None) -> int:
             for p in res["removed"]:
                 print(f"{verb} {p}")
             if res["dryRun"]:
-                print("refuse: nothing deleted; rerun with --yes")
+                print(f"refuse: nothing deleted; uninstall is two steps: "
+                      f"archive {a.name}, then purge {a.name} --yes")
+        if res["dryRun"]:
+            raise SystemExit(1)
+    elif a.cmd == "purge":
+        res = purge_skill(home, a.name, a.yes)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"{'would purge' if res['dryRun'] else 'purged'} {res['path']}")
+            if res["dryRun"]:
+                print("refuse: nothing purged; rerun with --yes")
         if res["dryRun"]:
             raise SystemExit(1)
     elif a.cmd == "copy":
