@@ -242,7 +242,7 @@ ACCEPT: README documents the desktop app screens, keyboard map, engine discovery
 VERIFY: docs read clean, no em dashes, every command in them runs; make check-constraints.
 DEPS: P3. FILES: README.md, CONTRIBUTING.md, DESIGN.md, SPEC.md. SCOPE: M.
 
-### [ ] P4-T06 Delta spec for packaging
+### [x] P4-T06 Delta spec for packaging
 ACCEPT: SPEC-packaging.md describes installers, signing, notarization, auto update, and the engine sidecar question; status proposed; no code.
 VERIFY: owner review; no product change; check-constraints unaffected.
 DEPS: none. FILES: SPEC-packaging.md. SCOPE: S.
