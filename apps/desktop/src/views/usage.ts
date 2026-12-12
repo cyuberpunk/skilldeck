@@ -1,5 +1,6 @@
 import { loadUsage, openPath, saveText, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { esc, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -77,7 +78,7 @@ export function render(): string {
       <div class="stat"><span class="label">sessions</span><span class="value">${totals?.sessions ?? 0}</span><span class="hint">transcripts read</span></div>
       <div class="stat"><span class="label">cache hit</span><span class="value">${percent(cacheRatio)}</span><span class="hint">of input tokens</span></div>
     </div>
-    <div class="list">${tableHead("use-head", ["session", "when", "calls", "tokens"])}<div class="rows">${body}</div></div>
+    <div class="list">${tableHead("use-head", ["session", "when", "calls", "tokens"])}<div class="rows">${sessions.length === 0 ? emptyBlock("No sessions in this window.", "Run an agent session that calls a skill, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
 

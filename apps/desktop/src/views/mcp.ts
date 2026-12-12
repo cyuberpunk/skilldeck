@@ -1,5 +1,6 @@
 import { loadMcp, measureMcp, state, toggleMcpServer } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { esc, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -91,6 +92,6 @@ export function render(): string {
       <div class="stat"><span class="label">idle</span><span class="value">${off.length}</span><span class="hint">configured, not paid</span></div>
     </div>
     ${noticeRow}
-    <div class="list">${tableHead("mcp-head", ["server", "transport", "tools", "schema", ""])}<div class="rows">${group("connected", on)}${group("disabled", off)}</div></div>
+    <div class="list">${tableHead("mcp-head", ["server", "transport", "tools", "schema", ""])}<div class="rows">${state.mcp.length === 0 ? emptyBlock("No MCP servers configured.", "Add one in the agent config, then press r.") : group("connected", on) + group("disabled", off)}</div></div>
     <aside class="insp">${insp}</aside>`;
 }

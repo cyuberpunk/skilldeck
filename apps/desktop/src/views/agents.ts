@@ -1,5 +1,6 @@
 import { copyPath, loadAgents, openPath, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { icon } from "../ui/icons";
 import { esc } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
@@ -74,6 +75,6 @@ export function render(): string {
       <div class="stat"><span class="label">shared readers</span><span class="value">${shared.length}</span><span class="hint">read .agents/skills</span></div>
       <div class="stat"><span class="label">with mcp</span><span class="value">${withMcp.length}</span><span class="hint">agents holding servers</span></div>
     </div>
-    <div class="list">${tableHead("agent-head", ["agent", "kind", "skills", "mcp"])}<div class="rows">${body}</div></div>
+    <div class="list">${tableHead("agent-head", ["agent", "kind", "skills", "mcp"])}<div class="rows">${state.agents.length === 0 ? emptyBlock("No agents detected.", "Install an agent or create its config folder, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }

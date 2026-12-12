@@ -1,6 +1,7 @@
 import type { Profile } from "../engine";
 import { applyProfile, duplicateProfile, loadProfiles, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -130,7 +131,7 @@ export function render(): string {
       <div class="stat"><span class="label">skills covered</span><span class="value">${totalSkills}</span><span class="hint">across all profiles</span></div>
       <div class="stat"><span class="label">mcp servers</span><span class="value">${totalMcp}</span><span class="hint">pinned by a profile</span></div>
     </div>
-    <div class="list">${tableHead("phead", ["profile", "description", "skills", "mcp"])}<div class="rows">${body}</div></div>
+    <div class="list">${tableHead("phead", ["profile", "description", "skills", "mcp"])}<div class="rows">${state.profiles.length === 0 ? emptyBlock("No profiles yet.", "Save one from the editor, or duplicate an existing profile.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
 

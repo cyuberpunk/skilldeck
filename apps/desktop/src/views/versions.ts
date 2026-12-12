@@ -1,6 +1,7 @@
 import type { VersionDiff, VersionItem } from "../engine";
 import { loadVersions, state, versionPin, versionUpdate } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { esc, short } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -116,6 +117,6 @@ export function render(): string {
       <div class="stat"><span class="label">pinned</span><span class="value">${counts.pinned ?? 0}</span><span class="hint">held at a sha</span></div>
       <div class="stat"><span class="label">local only</span><span class="value">${counts["local-only"] ?? 0}</span><span class="hint">no upstream repo</span></div>
     </div>
-    <div class="list">${tableHead("ver-head", ["skill", "source", "change", "state"])}<div class="rows">${body}</div></div>
+    <div class="list">${tableHead("ver-head", ["skill", "source", "change", "state"])}<div class="rows">${items.length === 0 ? emptyBlock("No sources tracked yet.", "Install a skill from a repository, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
 }
