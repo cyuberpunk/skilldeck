@@ -40,7 +40,11 @@ function folderRow(skill: Skill, root: string): string {
   const link = linked && skill.links?.[root] === "link";
   const glyph = link ? icon("link-circle", 12) : icon("folder", 12);
   const kind = linked ? (link ? "link" : "dir") : "off";
-  const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`;
+  // A real folder is not a link, so there is nothing to switch: report it as a
+  // dir chip instead of a control that silently does nothing.
+  const toggle = link
+    ? `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-on="${linked}" aria-checked="${linked}"></button>`
+    : `<button class="toggle" role="switch" aria-label="${esc(root)} is a real folder" disabled aria-checked="true"></button>`;
   return `<div class="folder"><span class="m">${glyph}</span><span class="p">${esc(root)}</span><span class="k">${kind}</span>${toggle}</div>`;
 }
 
