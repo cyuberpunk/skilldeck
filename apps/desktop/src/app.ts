@@ -431,6 +431,13 @@ function wire(): void {
   document.getElementById("favorite")?.addEventListener("click", () => {
     if (state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
   });
+  document.getElementById("save-add-root")?.addEventListener("click", () => {
+    const field = document.getElementById("add-root") as HTMLInputElement | null;
+    const value = field?.value.trim() ?? "";
+    if (!value) return;
+    skills.saveAddRoot(value);
+    render();
+  });
   root.querySelectorAll<HTMLElement>("[data-manage]").forEach((button) => {
     button.addEventListener("click", () => {
       const action = button.dataset.manage ?? "";

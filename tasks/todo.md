@@ -279,17 +279,17 @@ ACCEPT: cleanup <name> [repo] --keep <root> [--dry-run] reports and then applies
 VERIFY: test_manage.py asserts dry run changes nothing, the real run converts one duplicate, and a differing root is refused; make test.
 DEPS: none. FILES: packages/engine/skill_manager.py, packages/engine/test_manage.py. SCOPE: M.
 
-### [ ] M6 Typed bridge for the management commands
+### [x] M6 Typed bridge for the management commands
 ACCEPT: engine.ts exposes adoptFolder, archiveSkill, unarchiveSkill, deleteSkill, copySkill, moveSkill and cleanupSkill with result types, and each maps a refusal to a thrown Error carrying the engine message.
 VERIFY: pnpm -C apps/desktop check; a small vitest for the argument shape of each wrapper, using the recorded argv; pnpm -C apps/desktop test.
 DEPS: M1, M2, M3, M4, M5. FILES: apps/desktop/src/engine.ts, apps/desktop/src/engine.test.ts. SCOPE: S.
 
-### [ ] M7 Inspector management actions
+### [x] M7 Inspector management actions
 ACCEPT: inspector offers Enable, Disable, Adopt, Archive, Unarchive, Copy as link, Copy as folder, Move and Cleanup with the primary root picker; Delete asks for confirmation listing the paths; every action prints the engine message or refusal in the status bar and reloads the list.
 VERIFY: on a temp home click each action and read the status line; pnpm check; build; screenshots of the inspector with the actions and the confirm state.
 DEPS: M6. FILES: apps/desktop/src/views/skills.ts, apps/desktop/src/app.ts, apps/desktop/src/styles/app.css. SCOPE: M.
 
-### [ ] M8 Archived and disabled states, docs, screenshots
+### [x] M8 Archived and disabled states, docs, screenshots
 ACCEPT: archived skills stay listed under an archived group with a state chip and one press to restore; disabled roots show the off mark; docs/desktop.md and docs/desktop-verify.md gain the management flow.
 VERIFY: temp home shows the archived group and restore works; make check-constraints; screenshots both themes.
 DEPS: M7. FILES: apps/desktop/src/views/skills.ts, apps/desktop/src/ui/chips.ts, docs/desktop.md, docs/desktop-verify.md. SCOPE: M.

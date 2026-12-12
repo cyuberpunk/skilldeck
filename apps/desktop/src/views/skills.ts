@@ -95,7 +95,7 @@ export function render(): string {
     groups.set(groupKey, [...(groups.get(groupKey) ?? []), skill]);
   }
 
-  const archivedGroup = state.archived.length === 0 ? "" : `<div class="group archived"><div class="section"><span class="path">archived</span><span class="meta">${state.archived.length} skills · restorable</span></div>${state.archived.map((row) => `<div class="folder archived-row"><span class="m">${scopeIcon("off", 12)}</span><span class="p">${esc(row.name)}</span><span class="k">${row.exists ? "archived" : "missing"}</span><button class="pill" data-archived="enable" data-name="${esc(row.name)}">Enable</button><button class="pill" data-archived="purge" data-name="${esc(row.name)}">Purge</button></div>`).join("")}</div>`;
+  const archivedGroup = state.archived.length === 0 ? "" : `<div class="group archived"><div class="section"><span class="path">archived</span><span class="meta">${state.archived.length} skills · restorable</span></div>${state.archived.map((row) => `<div class="folder archived-row"><span class="m">${scopeIcon("off", 12)}</span><span class="p">${esc(row.name)}</span><span class="k">${chip(row.exists ? "archived" : "missing")}</span><button class="pill" data-archived="enable" data-name="${esc(row.name)}">Enable</button><button class="pill" data-archived="purge" data-name="${esc(row.name)}">Purge</button></div>`).join("")}</div>`;
   const list = rows.length === 0
     ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
     : [...groups.entries()].map(([scope, items]) => {
@@ -119,6 +119,7 @@ export function render(): string {
 
 
 
+  const rootPicker = `<div class="edit-form"><label class="label" for="add-root">new skills land in</label><input class="edit-input" id="add-root" value="${esc(addRoot())}"><button class="pill" id="save-add-root">Save root</button></div>`;
   const roots = selected ? knownRoots(selected) : [];
   const linked = selected ? linkedRoots(selected).length : 0;
   const target = selected ? (linkedRoots(selected)[0] ?? "") : "";
@@ -137,6 +138,7 @@ export function render(): string {
     ${kv("body, only when invoked", `${human(bytesTokens(bodyBytes))} tok`)}
     ${selected.tags.length ? kv("tags", selected.tags.map(esc).join(", ")) : ""}
     ${hair()}
+    ${rootPicker}
     ${label(`folders · ${roots.length}`)}
     <div class="insp-list">${roots.map((root) => folderRow(selected, root)).join("")}</div>
     <p class="hint">Toggling a root links or unlinks that one root. The library copy is never deleted.</p>

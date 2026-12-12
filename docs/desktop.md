@@ -137,6 +137,28 @@ first run path.
   brand mark with the amber tile.
 - Screenshots: `docs/shots`, dark and light.
 
+
+## Managing skills
+
+The inspector of a selected skill carries the management actions, all of them
+engine commands:
+
+| Action | What happens |
+|---|---|
+| Disable | archives the library copy to `.agents/library/archive`, removes its links |
+| Adopt real folder | moves a real agent folder into the library and leaves a symlink |
+| Copy as link, Copy as folder | writes the skill into the configured target root |
+| Cleanup | keeps the configured root as primary and turns identical duplicates into symlinks |
+| Uninstall | same as Disable, behind a confirm, because uninstall is two steps |
+
+The archived group lists every disabled skill with Enable and Purge. Enable is
+`unarchive`, so nothing is reinstalled; the roots recorded at archive time are
+relinked and any root that no longer exists is reported as skipped. Purge asks a
+second time and then removes the archived copy for good.
+
+The target root for new skills lives in the inspector as well: it defaults to
+`.agents/skills` and the last value the user saved is remembered.
+
 ## Known limits
 
 - The app is not signed and has no installer yet. `make desktop-app` produces a
