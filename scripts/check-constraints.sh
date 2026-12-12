@@ -21,10 +21,11 @@ if [ -z "$stubs" ]; then ok "floor: no stubs"; else fail "floor: stub in shipped
 skips=$(grep -rnE 't\.Skip\(|\.skip\(|@pytest\.mark\.skip' $CODE_INCLUDES apps packages 2>/dev/null || true)
 if [ -z "$skips" ]; then ok "floor: no skipped tests"; else fail "floor: skipped test"; report "$skips"; fi
 
-currency=$(grep -rnE '\$[0-9]' apps/desktop/src 2>/dev/null || true)
+# -I skips binaries: a bundled font can contain the byte sequence by chance.
+currency=$(grep -rnIE '\$[0-9]' apps/desktop/src 2>/dev/null || true)
 if [ -z "$currency" ]; then ok "tokens only: no currency in the app"; else fail "tokens only: currency string in the app"; report "$currency"; fi
 
-hex=$(grep -rnE '#[0-9a-fA-F]{6}' apps/desktop/src --exclude=tokens.css 2>/dev/null || true)
+hex=$(grep -rnIE '#[0-9a-fA-F]{6}' apps/desktop/src --exclude=tokens.css 2>/dev/null || true)
 if [ -z "$hex" ]; then ok "design tokens: no hardcoded hex outside tokens.css"; else fail "design tokens: hardcoded colour in the app"; report "$hex"; fi
 
 vendor=$(grep -rnE '~/.dsh|DeepSeek' apps/desktop/src 2>/dev/null || true)

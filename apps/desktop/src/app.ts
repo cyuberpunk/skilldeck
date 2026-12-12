@@ -1,5 +1,6 @@
 import type { View } from "./engine";
 import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, sortedSkills, state } from "./engine";
+import { errorBlock } from "./ui/empty";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as accessView from "./views/agent-access";
@@ -133,6 +134,7 @@ function render(): void {
   const cut = viewHtml.indexOf('<aside class="insp">');
   const mainHtml = cut >= 0 ? viewHtml.slice(0, cut) : viewHtml;
   const inspHtml = cut >= 0 ? viewHtml.slice(cut) : "";
+  const banner = state.error ? errorBlock(esc(state.error)) : "";
   try {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
@@ -158,7 +160,7 @@ function render(): void {
         <p class="rail-label gap">scope</p>
         ${legend(scopeCounts())}
       </div><div class="rail-foot">engine: python packages/engine</div></aside>
-      <section class="main">${mainHtml}</section>
+      <section class="main">${banner}${mainHtml}</section>
       ${inspHtml}
     </div>
     ${statusBar()}
@@ -215,6 +217,11 @@ function wire(): void {
     render();
   });
   document.getElementById("reload")?.addEventListener("click", () => void loadView(state.view));
+  document.getElementById("error-retry")?.addEventListener("click", () => {
+    state.error = "";
+    render();
+    void loadView(state.view);
+  });
   document.getElementById("open-add-source")?.addEventListener("click", () => {
     state.view = "add-source";
     render();

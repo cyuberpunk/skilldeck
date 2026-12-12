@@ -1,6 +1,7 @@
 import type { Skill } from "../engine";
 import { attachSkill, detachSkill, engine, loadSkills, openPath, sortedSkills, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
+import { emptyBlock } from "../ui/empty";
 import { bytesTokens, esc, folders, human } from "../ui/format";
 import { hair, kv, label } from "../ui/inspector";
 import { tableHead, tableRow } from "../ui/table";
@@ -78,7 +79,7 @@ export function render(): string {
   }
 
   const list = rows.length === 0
-    ? `<div class="empty">No skills yet. Run skilldeck import in a terminal, then press r.</div>`
+    ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
     : [...groups.entries()].map(([scope, items]) => {
         const head = groupHeader(scope, items);
         const body = items.slice(0, ROW_LIMIT).map((s) => {
