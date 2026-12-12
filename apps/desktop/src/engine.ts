@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "add-source" | "paths" | "mcp" | "agents" | "versions" | "usage";
+export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "add-source" | "paths" | "access" | "onboarding" | "mcp" | "agents" | "versions" | "usage";
 
 export type Skill = {
   name: string;
@@ -166,7 +166,7 @@ export const state: State = {
   scopeOpen: false,
   profileDetail: false,
   notice: "",
-  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", "add-source": "", paths: "", mcp: "", agents: "", versions: "", usage: "" },
+  selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", "add-source": "", paths: "", access: "", onboarding: "", mcp: "", agents: "", versions: "", usage: "" },
 };
 
 export const root = document.getElementById("app")!;

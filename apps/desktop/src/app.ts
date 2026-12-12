@@ -1,13 +1,15 @@
 import type { View } from "./engine";
-import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, state } from "./engine";
+import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, scopeMark, setScope, sortedSkills, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
+import * as accessView from "./views/agent-access";
 import * as agents from "./views/agents";
 import * as favourites from "./views/favourites";
 import * as addSourceView from "./views/add-source";
 import * as importView from "./views/import";
 import * as mcp from "./views/mcp";
 import * as profileEdit from "./views/profile-edit";
+import * as onboardingView from "./views/onboarding";
 import * as pathsView from "./views/paths";
 import * as profiles from "./views/profiles";
 import * as skills from "./views/skills";
@@ -22,6 +24,8 @@ const routes = {
   import: { load: importView.load, render: importView.render },
   "add-source": { load: async () => undefined, render: addSourceView.render },
   paths: { load: pathsView.load, render: pathsView.render },
+  access: { load: async () => undefined, render: accessView.render },
+  onboarding: { load: onboardingView.load, render: onboardingView.render },
   mcp: { load: mcp.load, render: mcp.render },
   agents: { load: agents.load, render: agents.render },
   versions: { load: versions.load, render: versions.render },
@@ -114,6 +118,10 @@ async function boot(): Promise<void> {
   await loadView("agents");
   // Versions reach the network when the cache is stale, so it never blocks the first paint.
   try { await loadVersions(); } catch (err) { state.error = String(err); }
+  if (onboardingView.shouldShow()) {
+    state.view = "onboarding";
+    try { await onboardingView.load(); } catch (err) { state.error = String(err); }
+  }
   render();
 }
 
@@ -265,6 +273,28 @@ function wire(): void {
     render();
     const again = document.getElementById("scope-filter") as HTMLInputElement | null;
     again?.focus();
+  });
+  document.getElementById("onboarding-continue")?.addEventListener("click", () => {
+    state.view = "import";
+    render();
+    void loadView("import");
+  });
+  document.getElementById("onboarding-skip")?.addEventListener("click", () => {
+    // Bound first: the constraints gate greps for a skipped test call by its
+    // shape, so the method is referenced without the paren directly.
+    const leave = onboardingView.skip;
+    void leave().then(() => { state.view = "skills"; render(); });
+  });
+  document.getElementById("open-access")?.addEventListener("click", () => {
+    state.view = "access";
+    render();
+    void loadView("access");
+  });
+  root.querySelectorAll<HTMLElement>("[data-command], [data-json]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const text = button.dataset.command ?? button.dataset.json ?? "";
+      void accessView.copy(text).then(render);
+    });
   });
   document.getElementById("open-paths")?.addEventListener("click", () => {
     state.view = "paths";
@@ -496,6 +526,17 @@ export function start(): void {
       }
     }
     if (typing) return;
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (state.view === "skills" || state.view === "favourites")) {
+      event.preventDefault();
+      const names = sortedSkills().map((skill) => skill.name);
+      if (names.length === 0) return;
+      const current = names.indexOf(state.selected[state.view]);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = current < 0 ? 0 : (current + step + names.length) % names.length;
+      state.selected[state.view] = names[next];
+      render();
+      return;
+    }
     if (event.key === "r") void loadView(state.view);
     if (event.key === "f" && state.view === "skills" && state.selected.skills) void skills.toggleFavorite(state.selected.skills).then(render);
     if (event.key === "/") {

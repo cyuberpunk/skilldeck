@@ -14,11 +14,18 @@ export function shouldShow(): boolean {
 
 export async function load(): Promise<void> {
   importable = 0;
-  await loadAgents();
-  await loadSkills();
-  await loadRepos();
-  const rows = await importItems(true);
-  importable = rows.filter((item) => item.action === "would-import").length;
+  state.error = "";
+  try {
+    await loadAgents();
+    await loadSkills();
+    await loadRepos();
+    const rows = await importItems(true);
+    importable = rows.filter((item) => item.action === "would-import").length;
+  } catch (err) {
+    // The card shows this instead of the counts, so a broken engine is visible
+    // before the first click rather than after it.
+    state.error = String(err);
+  }
 }
 
 export async function skip(): Promise<void> {

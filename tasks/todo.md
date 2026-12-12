@@ -116,7 +116,7 @@ DEPS: P1-T09. FILES: skill_manager.py, test_targets.py. SCOPE: S.
 
 ## Phase 2: Screen slices (parallel lanes)
 
-### [ ] P2-T01 Skills list slice
+### [x] P2-T01 Skills list slice
 ACCEPT: skills view matches frame -IQ_miktjY (dark) and s7rAxMjRIh (light): rail with view counts, profiles list, scope legend; toolbar with title, three counts, Scope/Collection/Flat segmented control, plus button; four stat tiles with catalog cost, MCP schema, agent folders, updates; grouped list by scope with section path header, agent names in accent, row mark, name, folder count, token cost, selected indicator, favourite star, and the truncated tail line.
 VERIFY: pnpm check; build; screenshot dark and light into docs/shots/skills-*; compare against the frames; keyboard up/down moves selection; make check-constraints.
 DEPS: P0-T03. FILES: src/views/skills.ts, src/ui/table.ts. SCOPE: M.
@@ -184,7 +184,7 @@ ACCEPT: matches CUOvz706qy and V5GbWiG4h9: candidate list with checkbox rows, co
 VERIFY: temp home with one candidate and one conflict; dry run writes nothing; run creates the library entry and the backup and turns the agent entry into a link; conflict untouched; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T04, P0-T03. FILES: src/views/import.ts, src/engine.ts, src/app.ts. SCOPE: M.
 
-### [ ] P3-T03 Add source flow
+### [x] P3-T03 Add source flow
 ACCEPT: matches Pe44mF8_65 and rRCzvZxLHc: source input with Fetch, found and already-in-library groups, selection, add action, cloned temp note, name collision skipped. Uses add --dry-run --json and add --json.
 VERIFY: local git repo fixture with two skills, one conflicting; fetch lists both, add copies only the selected one, library only, nothing attached; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T04, P0-T03. FILES: src/views/add-source.ts, src/engine.ts. SCOPE: M.
@@ -194,12 +194,12 @@ ACCEPT: matches RNOAs_mUMu and ql6KKKAFFa: two root groups with add and remove r
 VERIFY: add a valid relative root, save, relaunch, confirm it persists and scan reads it; add an absolute path and confirm rejection before save; pnpm check; screenshots; make check-constraints.
 DEPS: P1-T05, P0-T03. FILES: src/views/paths.ts, src/engine.ts. SCOPE: M.
 
-### [ ] P3-T05 Use from an agent screen
+### [x] P3-T05 Use from an agent screen
 ACCEPT: matches zErPsAgJKB and 9lbdHvOeLV: tools table with read and write labels, server command row, config snippet, Copy JSON, Docs links; copy uses navigator.clipboard and confirms inline; uses the GLOBAL chip context.
 VERIFY: copy JSON pastes into a scratch file and parses as JSON; the snippet matches docs output; pnpm check; screenshots; make check-constraints.
 DEPS: P0-T03. FILES: src/views/agent-access.ts. SCOPE: S.
 
-### [ ] P3-T06 First run onboarding
+### [x] P3-T06 First run onboarding
 ACCEPT: matches qKNfwK6Hc7 and _k3IH6qhp3: shown when the library is empty and no repo is known, three steps with real counts (agents found, importable links), Continue leads to Import, skip stores the choice.
 VERIFY: temp empty home triggers onboarding; temp home with skills skips it; skip persists across relaunch; pnpm check; screenshots; make check-constraints.
 DEPS: P3-T02, P2-T05. FILES: src/views/onboarding.ts, src/app.ts. SCOPE: M.

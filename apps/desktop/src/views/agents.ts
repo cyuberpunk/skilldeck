@@ -66,7 +66,7 @@ export function render(): string {
     </div>`
     : `<p class="hint">Select an agent.</p>`;
 
-  return `<div class="toolbar"><h1>Agents</h1><span class="counts"><b>${state.agents.length} detected</b> · ${shared.length} read the shared root</span><span class="spacer"></span><button class="pill" id="open-paths">Custom paths</button></div>
+  return `<div class="toolbar"><h1>Agents</h1><span class="counts"><b>${state.agents.length} detected</b> · ${shared.length} read the shared root</span><span class="spacer"></span><button class="pill" id="open-access">Use from an agent</button><button class="pill" id="open-paths">Custom paths</button></div>
     <div class="stats">
       <div class="stat"><span class="label">detected</span><span class="value">${state.agents.length}</span><span class="hint">binary or config dir</span></div>
       <div class="stat"><span class="label">skill folders</span><span class="value">${state.agents.length}</span><span class="hint">one per agent</span></div>
