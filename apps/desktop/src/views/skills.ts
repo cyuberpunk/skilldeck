@@ -56,14 +56,9 @@ function groupHeader(key: string, items: Skill[]): string {
   // so exactly one directory line is shown.
   const root = [...roots.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   const repoName = state.scope === "global" ? "" : (state.scope.split("/").filter(Boolean).pop() ?? "");
-  const dir = key === "global"
-    ? "global"
-    : repoName && root
-      ? `/${esc(repoName)}/${esc(root.replace(/^\./, ""))}`
-      : esc(root || key);
+  const dir = key === "global" ? "global" : repoName ? `/${esc(repoName)}/<span class="agents">&lt;agents&gt;</span>/skills` : esc(root || key);
   const total = items.reduce((sum, item) => sum + bytesTokens(item.bytes), 0);
-  const names = [...agents].sort().map(esc).join(", ");
-  return `<div class="section"><span class="path">${dir}${names ? ` <span class="agents">${names}</span>` : ""}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
+  return `<div class="section"><span class="path">${dir}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
 }
 
 // Collection groups read as owner/bundle, lower case with dashes for spaces.
@@ -91,8 +86,9 @@ export function render(): string {
   const selected = state.skills.find((s) => s.name === state.selected.skills);
   const groups = new Map<string, Skill[]>();
   for (const skill of rows) {
-    const key = state.group === "flat" ? "" : state.group === "collection" ? collectionKey(skill) : skill.scope;
-    groups.set(key, [...(groups.get(key) ?? []), skill]);
+    // Scope mode merges both into the repository group, because both means the skill is global and repo at once.
+    const groupKey = state.group === "flat" ? "" : state.group === "collection" ? collectionKey(skill) : skill.scope === "both" ? "project" : skill.scope;
+    groups.set(groupKey, [...(groups.get(groupKey) ?? []), skill]);
   }
 
   const list = rows.length === 0
@@ -100,7 +96,7 @@ export function render(): string {
     : [...groups.entries()].map(([scope, items]) => {
         const head = groupHeader(scope, items);
         const body = items.slice(0, ROW_LIMIT).map((s) => {
-          const mark = s.scope === "both" ? "both" : folders(s) === 1 ? "link" : "";
+          const mark = s.scope === "both" ? "both" : Object.keys(s.links ?? {}).length > 0 ? "link" : "";
           const attrs = `data-select="skills" data-name="${esc(s.name)}" data-selected="${s.name === state.selected.skills}"`;
           const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
