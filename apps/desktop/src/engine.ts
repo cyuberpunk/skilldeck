@@ -369,6 +369,62 @@ export async function attachSkill(name: string, root?: string): Promise<LinkResu
   return JSON.parse(await engine(args)) as LinkResult;
 }
 
+export type ManageResult = { name: string; root?: string | null; moved?: boolean; linked?: boolean; path?: string; links?: string[]; skipped?: string[]; removed?: string[]; dryRun?: boolean; action?: string; purged?: boolean };
+export type CleanupChange = { root: string; action: string };
+export type CleanupResult = { name: string; kept: string; changed: CleanupChange[] };
+
+/** Adopt a real agent folder into the library and leave a symlink behind. */
+export async function adoptFolder(name: string, root: string, repo = "."): Promise<ManageResult> {
+  return JSON.parse(await engine(["adopt", name, repo, "--root", root, "--json"])) as ManageResult;
+}
+
+/** Disable: library copy to the archive, links removed. */
+export async function archiveSkill(name: string, repo?: string): Promise<ManageResult> {
+  const args = ["archive", name, "--json"];
+  if (repo) args.push("--repo", repo);
+  return JSON.parse(await engine(args)) as ManageResult;
+}
+
+/** Enable: archive copy back to the library, recorded roots relinked. */
+export async function unarchiveSkill(name: string, repo?: string): Promise<ManageResult> {
+  const args = ["unarchive", name, "--json"];
+  if (repo) args.push("--repo", repo);
+  return JSON.parse(await engine(args)) as ManageResult;
+}
+
+/** Hard delete of the archived copy, the second step of uninstall. */
+export async function purgeSkill(name: string, yes = false): Promise<ManageResult> {
+  const args = ["purge", name, "--json"];
+  if (yes) args.push("--yes");
+  return JSON.parse(await engine(args)) as ManageResult;
+}
+
+/** Hard delete of a live skill. The UI only calls this with yes. */
+export async function deleteSkill(name: string, yes = false): Promise<ManageResult> {
+  const args = ["delete", name, "--json"];
+  if (yes) args.push("--yes");
+  return JSON.parse(await engine(args)) as ManageResult;
+}
+
+/** Copy a skill into another root as a symlink or as a real folder. */
+export async function copySkill(name: string, to: string, mode: "link" | "copy", repo = "."): Promise<ManageResult> {
+  return JSON.parse(await engine(["copy", name, repo, "--to", to, mode === "copy" ? "--copy" : "--link", "--json"])) as ManageResult;
+}
+
+/** Move: the new root is created first, the old one is detached after. */
+export async function moveSkill(name: string, from: string, to: string, repo = "."): Promise<ManageResult> {
+  await copySkill(name, to, "link", repo);
+  const detached = await detachSkill(name, from);
+  return { name, root: from, action: detached.actions[0] ?? "moved" };
+}
+
+/** Keep one primary root and turn identical duplicates into symlinks. */
+export async function cleanupSkill(name: string, keep: string, repo = ".", dryRun = false): Promise<CleanupResult> {
+  const args = ["cleanup", name, repo, "--keep", keep, "--json"];
+  if (dryRun) args.push("--dry-run");
+  return JSON.parse(await engine(args)) as CleanupResult;
+}
+
 export async function detachSkill(name: string, root?: string): Promise<LinkResult> {
   const args = ["detach", name, ".", "--json"];
   if (root) args.push("--root", root);
