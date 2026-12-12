@@ -922,6 +922,21 @@ def adopt(home: Path, name: str, repo: Path, root: str) -> dict:
     return {"name": name, "root": rel, "moved": moved, "linked": True}
 
 
+def archived_list(home: Path) -> list[dict]:
+    """Skills that were disabled, read from state for the archived group."""
+    st = load_state(home)
+    rows = []
+    for name, entry in sorted((st.get("archived") or {}).items()):
+        path = Path(entry.get("path", ""))
+        rows.append({
+            "name": name,
+            "path": str(path),
+            "roots": entry.get("roots") or [],
+            "when": entry.get("when"),
+            "exists": path.exists(),
+        })
+    return rows
+
 def archive_skill(home: Path, name: str, root: str | None = None,
                   force: bool = False, repo: Path | None = None) -> dict:
     """Move a library copy into the archive and unlink every root pointing at it.
@@ -2517,6 +2532,9 @@ def main(argv=None) -> int:
     rq.add_argument("path", nargs="?", default=None)
     rq.add_argument("--json", action="store_true", dest="json")
 
+    ar = sub.add_parser("archived")
+    ar.add_argument("--json", action="store_true", dest="json")
+
     m = sub.add_parser("mcp")
     m.add_argument("action", choices=["list", "on", "off", "measure"])
     m.add_argument("name", nargs="?")
@@ -2819,6 +2837,13 @@ def main(argv=None) -> int:
                 calls = sum((r["lastUsed"] or {}).values())
                 print(f"{'*' if r['active'] else ' '} {r['name']:<24} {r['skills']:>4} skills "
                       f"{calls:>5} calls  {r['path']}")
+    elif a.cmd == "archived":
+        rows = archived_list(home)
+        if a.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for row in rows:
+                print(f"{row['name']:<24} {row['when'] or ''}  {row['path']}")
     elif a.cmd == "mcp":
         if a.action == "measure":
             res = mcp_measure(home)

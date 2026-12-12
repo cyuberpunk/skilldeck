@@ -132,6 +132,7 @@ export type State = {
   view: View;
   group: Group;
   collapsed: string[];
+  archived: ArchivedSkill[];
   theme: "dark" | "light";
   query: string;
   error: string;
@@ -154,6 +155,7 @@ export const state: State = {
   view: "skills",
   group: "scope",
   collapsed: [],
+  archived: [],
   theme: (localStorage.getItem("skilldeck-theme") as State["theme"]) || "dark",
   query: "",
   error: "",
@@ -372,6 +374,11 @@ export async function attachSkill(name: string, root?: string): Promise<LinkResu
 export type ManageResult = { name: string; root?: string | null; moved?: boolean; linked?: boolean; path?: string; links?: string[]; skipped?: string[]; removed?: string[]; dryRun?: boolean; action?: string; purged?: boolean };
 export type CleanupChange = { root: string; action: string };
 export type CleanupResult = { name: string; kept: string; changed: CleanupChange[] };
+export type ArchivedSkill = { name: string; path: string; roots: string[]; when: string | null; exists: boolean };
+
+export async function loadArchived(): Promise<void> {
+  state.archived = JSON.parse(await engine(["archived", "--json"])) as ArchivedSkill[];
+}
 
 /** Adopt a real agent folder into the library and leave a symlink behind. */
 export async function adoptFolder(name: string, root: string, repo = "."): Promise<ManageResult> {
