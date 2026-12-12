@@ -200,3 +200,23 @@ Open questions for the owner:
 2. Where should the archive live: ~/.agents/library/archive (proposed) or a sibling of the library?
 3. Should cleanup convert duplicates into symlinks (proposed) or remove them outright?
 4. Does move mean relink (link removed from the old root) or keep both roots linked?
+
+
+### Owner answers (2026-12-12)
+
+1. Delete keeps a confirmation step before it runs, and the action is presented as uninstall:
+   it removes the library copy and every agent root entry, with the paths listed in the confirm.
+2. Archive location confirmed: ~/.agents/library/archive/<name>.
+3. Move removes the source entry, so the skill exists only in the target root afterwards.
+4. Cleanup cases are recorded below; a root whose content differs is only touched with --force.
+
+Cleanup cases to implement and show in the confirm step:
+
+| Case | Tree before | Rule |
+|---|---|---|
+| A | library copy plus symlinks in two agent roots | nothing to do, report kept |
+| B | identical real folders in three agent roots, library empty | adopt the primary into the library, back up and replace the others with symlinks |
+| C | library copy plus identical real folders in agent roots | back up the folders and replace them with symlinks |
+| D | one root differs from the library copy | skip and report, only --force replaces it |
+| E | dangling link after an archive | remove the dangling entry |
+| F | identical copy in a global root and a project root | keep the chosen root, the other becomes a symlink |
