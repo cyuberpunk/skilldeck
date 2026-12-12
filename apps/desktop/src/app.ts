@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { loadProfiles, loadVersions, root, scopeMark, state } from "./engine";
+import { loadProfiles, loadRepos, loadVersions, root, scopeLabel, scopeMark, setScope, state } from "./engine";
 import { esc } from "./ui/format";
 import { brandMark } from "./ui/icons";
 import * as agents from "./views/agents";
@@ -61,6 +61,43 @@ function legend(counts: Record<string, number>): string {
   ).join("");
 }
 
+// Module state for the popover so typing in its filter does not reset on render.
+let scopeQuery = "";
+let scopeIndex = 0;
+
+function scopeOptions(): string[] {
+  const query = scopeQuery.trim().toLowerCase();
+  const repos = state.repos.filter((repo) => !query || repo.name.toLowerCase().includes(query) || repo.path.toLowerCase().includes(query));
+  return ["global", ...repos.map((repo) => repo.path)];
+}
+
+function pickScope(key: string): void {
+  setScope(key);
+  state.scopeOpen = false;
+  scopeQuery = "";
+  render();
+  // A scope change re-reads the project side, so every view reloads.
+  void loadView(state.view);
+}
+
+function popover(): string {
+  const query = scopeQuery.trim().toLowerCase();
+  const repos = state.repos.filter((repo) => !query || repo.name.toLowerCase().includes(query) || repo.path.toLowerCase().includes(query));
+  const options = scopeOptions();
+  const row = (key: string, label: string, meta: string): string => {
+    const index = options.indexOf(key);
+    return `<button class="scope-row" data-scope-pick="${esc(key)}" data-active="${state.scope === key}" data-highlight="${index === scopeIndex}"><span class="check">${state.scope === key ? "✓" : ""}</span><span class="label">${esc(label)}</span><span class="count">${esc(meta)}</span></button>`;
+  };
+  const list = [
+    row("global", "Global", `${state.repos.length} repos`),
+    ...repos.map((repo) => row(repo.path, repo.name, `${repo.skills} skills`)),
+  ].join("");
+  return `<div class="scope-pop" role="dialog" aria-label="Choose scope">
+    <label class="search"><input id="scope-filter" placeholder="Search repositories" value="${esc(scopeQuery)}"><kbd>⌘O</kbd></label>
+    <div class="scope-list">${list || '<p class="hint">No repository matches.</p>'}</div>
+  </div>`;
+}
+
 function statusBar(): string {
   const hint = state.view === "skills" ? "<span><kbd>f</kbd>favorite</span><span><kbd>/</kbd>search</span>" : "";
   return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : state.notice ? esc(state.notice) : "engine connected"}</span></footer>`;
@@ -69,6 +106,7 @@ function statusBar(): string {
 // ---------------------------------------------------------------- shell
 
 async function boot(): Promise<void> {
+  try { await loadRepos(); } catch (err) { state.error = String(err); }
   try { await loadProfiles(); } catch (err) { state.error = String(err); }
   await loadView("skills");
   await loadView("mcp");
@@ -90,7 +128,8 @@ function render(): void {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
       <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
-      <div class="ctx"><b>engine</b> local</div>
+      <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b> ${esc(scopeLabel())} <span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">▾</span></button>
+      ${state.scopeOpen ? popover() : ""}
       <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
     </header>
     <div class="body">
@@ -176,6 +215,34 @@ function wire(): void {
     state.view = "import";
     render();
     void loadView("import");
+  });
+  document.getElementById("scope-chip")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    state.scopeOpen = !state.scopeOpen;
+    scopeQuery = "";
+    scopeIndex = 0;
+    render();
+  });
+  if (state.scopeOpen) {
+    // Clicking anywhere outside the popover closes it.
+    const close = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement;
+      if (target.closest(".scope-pop") || target.closest("#scope-chip")) return;
+      state.scopeOpen = false;
+      render();
+      document.removeEventListener("click", close);
+    };
+    document.addEventListener("click", close);
+  }
+  root.querySelectorAll<HTMLElement>("[data-scope-pick]").forEach((row) => {
+    row.addEventListener("click", () => pickScope(row.dataset.scopePick ?? "global"));
+  });
+  const scopeFilter = document.getElementById("scope-filter") as HTMLInputElement | null;
+  scopeFilter?.addEventListener("input", () => {
+    scopeQuery = scopeFilter.value;
+    render();
+    const again = document.getElementById("scope-filter") as HTMLInputElement | null;
+    again?.focus();
   });
   document.getElementById("open-paths")?.addEventListener("click", () => {
     state.view = "paths";
@@ -378,6 +445,33 @@ export function start(): void {
       state.view = viewKeys[index];
       render();
       void loadView(state.view);
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      state.scopeOpen = true;
+      scopeQuery = "";
+      scopeIndex = 0;
+      render();
+      return;
+    }
+    if (state.scopeOpen) {
+      const options = scopeOptions();
+      if (event.key === "Escape") {
+        state.scopeOpen = false;
+        render();
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        scopeIndex = (scopeIndex + step + options.length) % Math.max(options.length, 1);
+        render();
+        return;
+      }
+      if (event.key === "Enter" && options[scopeIndex]) {
+        pickScope(options[scopeIndex]);
+        return;
+      }
     }
     if (typing) return;
     if (event.key === "r") void loadView(state.view);

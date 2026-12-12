@@ -20,6 +20,18 @@ body {
 .brand-name { font: 600 var(--text-md)/1 var(--font-ui); letter-spacing: -0.01em; }
 .ctx { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-raised); font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-dim); }
 .ctx b { font-weight: 400; color: var(--color-ink-faint); }
+button.ctx { cursor: pointer; font-family: var(--font-mono); }
+button.ctx:hover { border-color: var(--color-line-strong); color: var(--color-ink); }
+.ctxcount { font: 400 var(--text-label)/1 var(--font-mono); color: var(--color-ink-faint); }
+.scope-pop { position: absolute; top: 60px; left: 84px; z-index: 20; width: 380px; padding: 12px; border: 1px solid var(--color-line-strong); border-radius: 14px; background: var(--color-overlay); box-shadow: 0 24px 60px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 10px; }
+.scope-pop .search { width: 100%; }
+.scope-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+.scope-row { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--color-ink-dim); font: 500 var(--text-sm)/1 var(--font-ui); text-align: left; cursor: pointer; }
+.scope-row:hover, .scope-row[data-highlight="true"] { background: var(--color-raised); color: var(--color-ink); }
+.scope-row[data-active="true"] { color: var(--color-ink); }
+.scope-row .check { color: var(--color-accent); font: 400 var(--text-xs)/1 var(--font-mono); }
+.scope-row .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-row .count { font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); }
 .chrome-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .pill { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 999px; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--color-ink-faint); background: transparent; cursor: default; }
 button.pill { cursor: pointer; }

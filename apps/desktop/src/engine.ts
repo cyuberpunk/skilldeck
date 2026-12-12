@@ -142,6 +142,7 @@ export type State = {
   activeProfile: string;
   repos: Repo[];
   scope: Scope;
+  scopeOpen: boolean;
   profileDetail: boolean;
   notice: string;
   selected: Record<View, string>;
@@ -162,6 +163,7 @@ export const state: State = {
   activeProfile: "",
   repos: [],
   scope: localStorage.getItem("skilldeck-scope") ?? "global",
+  scopeOpen: false,
   profileDetail: false,
   notice: "",
   selected: { skills: "", favourites: "", profiles: "", "profile-edit": "", import: "", "add-source": "", paths: "", mcp: "", agents: "", versions: "", usage: "" },
@@ -176,7 +178,10 @@ export async function engine(args: string[]): Promise<string> {
 }
 
 export async function loadSkills(): Promise<void> {
-  const rows = JSON.parse(await engine(["scan", "--json"])) as Skill[];
+  // The chosen scope only changes the project side of the scan.
+  const args = ["scan", "--json"];
+  if (state.scope !== "global") args.push("--repo", state.scope);
+  const rows = JSON.parse(await engine(args)) as Skill[];
   state.skills = rows;
   if (!state.selected.skills && rows.length > 0) state.selected.skills = sortedSkills()[0]?.name ?? "";
 }
