@@ -131,6 +131,7 @@ export type Group = "scope" | "collection" | "flat";
 export type State = {
   view: View;
   group: Group;
+  collapsed: string[];
   theme: "dark" | "light";
   query: string;
   error: string;
@@ -152,6 +153,7 @@ export type State = {
 export const state: State = {
   view: "skills",
   group: "scope",
+  collapsed: [],
   theme: (localStorage.getItem("skilldeck-theme") as State["theme"]) || "dark",
   query: "",
   error: "",

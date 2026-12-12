@@ -189,6 +189,13 @@ function wire(): void {
       void loadView(state.view);
     });
   });
+  root.querySelectorAll<HTMLElement>("[data-collapse]").forEach((head) => {
+    head.addEventListener("click", () => {
+      const key = head.dataset.collapse ?? "";
+      state.collapsed = state.collapsed.includes(key) ? state.collapsed.filter((k) => k !== key) : [...state.collapsed, key];
+      render();
+    });
+  });
   root.querySelectorAll<HTMLElement>("[data-select]").forEach((row) => {
     row.addEventListener("click", (event) => {
       const target = event.target as HTMLElement;

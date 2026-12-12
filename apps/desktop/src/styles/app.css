@@ -154,6 +154,9 @@ button.pill:hover { color: var(--color-ink); border-color: var(--color-line-stro
 
 /* Descenders were clipped by a 1 line height inside fixed height rows. */
 .row .name, .row .tags, .frow .name, .frow .tags, .use .sname, .prow .pname, .prow .pdesc, .checkrow .label, .legend .label, .section .path { line-height: 1.35; }
+.section[data-collapse] { cursor: pointer; }
+.group[data-closed="true"] .section .path { opacity: .55; }
+.suffix { margin-left: 6px; vertical-align: -1px; color: var(--color-ink-faint); display: inline-flex; }
 .icon { display: inline-block; vertical-align: -2px; }
 .legend { position: relative; }
 .legend[data-hint]::after { content: attr(data-hint); position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; z-index: 30; width: 190px; padding: 6px 8px; border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-overlay); color: var(--color-ink-dim); font: 400 var(--text-xs)/1.4 var(--font-ui); opacity: 0; pointer-events: none; transition: opacity 120ms ease; }

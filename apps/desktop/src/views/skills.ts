@@ -54,9 +54,8 @@ function groupHeader(key: string, items: Skill[]): string {
   }
   // Global reads as one word. A repository group reads as the path it lives at,
   // so exactly one directory line is shown.
-  const root = [...roots.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   const repoName = state.scope === "global" ? "" : (state.scope.split("/").filter(Boolean).pop() ?? "");
-  const dir = key === "global" ? "global" : repoName ? `/${esc(repoName)}/<span class="agents">&lt;agents&gt;</span>/skills` : esc(root || key);
+  const dir = key === "project" ? (repoName ? `/${esc(repoName)}/<span class="agents">&lt;agents&gt;</span>/skills` : "project") : key === "global" ? "global" : esc(key);
   const total = items.reduce((sum, item) => sum + bytesTokens(item.bytes), 0);
   return `<div class="section"><span class="path">${dir}</span><span class="meta">${items.length} skills · ${human(total)} tok</span></div>`;
 }
@@ -87,7 +86,9 @@ export function render(): string {
   const groups = new Map<string, Skill[]>();
   for (const skill of rows) {
     // Scope mode merges both into the repository group, because both means the skill is global and repo at once.
-    const groupKey = state.group === "flat" ? "" : state.group === "collection" ? collectionKey(skill) : skill.scope === "both" ? "project" : skill.scope;
+    // Scope mode has one repository group: both and pool skills live there.
+    const scopeKey = skill.scope === "both" || skill.scope === "pool" ? "project" : skill.scope;
+    const groupKey = state.group === "flat" ? "" : state.group === "collection" ? collectionKey(skill) : scopeKey;
     groups.set(groupKey, [...(groups.get(groupKey) ?? []), skill]);
   }
 
@@ -101,14 +102,15 @@ export function render(): string {
           const glyph = mark === "both" ? scopeIcon("both", 12) : mark === "link" ? icon("link-circle", 12) : "";
           return tableRow("row", [
             `<span class="mark ${mark}"${mark === "link" ? ' title="linked: this agent folder points at the library copy"' : ""}>${s.favorite ? icon("heart2", 12) : glyph}</span>`,
-            `<span class="name">${esc(s.name)}</span>`,
+            `<span class="name">${esc(s.name)}${s.scope === "pool" ? `<span class="suffix" title="on demand pool: loaded only when invoked">${scopeIcon("pool", 11)}</span>` : ""}</span>`,
             `<span class="where">${folders(s)} agent${folders(s) === 1 ? "" : "s"}</span>`,
             `<span class="cost">${human(bytesTokens(s.bytes))}</span>`,
           ], attrs);
         }).join("");
         const rest = items.length - ROW_LIMIT;
         const tail = rest > 0 ? `<p class="list-tail">${rest} more skills in this group</p>` : "";
-        return `<div class="group">${head}${body}${tail}</div>`;
+        const closed = state.collapsed.includes(scope);
+        return `<div class="group" data-closed="${closed}">${head}${closed ? "" : body}${closed ? "" : tail}</div>`;
       }).join("");
 
   const roots = selected ? knownRoots(selected) : [];
