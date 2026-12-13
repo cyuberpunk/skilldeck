@@ -9,6 +9,7 @@ build:
 
 test:
 	python3 $(ENGINE)/test_skill_manager.py
+	python3 $(ENGINE)/test_manage.py
 	python3 $(ENGINE)/test_agents.py
 	python3 $(ENGINE)/test_repair.py
 	python3 $(ENGINE)/test_targets.py
@@ -17,6 +18,9 @@ test:
 	python3 $(ENGINE)/test_add.py
 	python3 $(ENGINE)/test_favorites.py
 	python3 $(ENGINE)/test_custom_paths.py
+	python3 $(ENGINE)/test_repos.py
+	python3 $(ENGINE)/test_profiles_write.py
+	python3 $(ENGINE)/test_versions_write.py
 	python3 $(ENGINE)/test_mcp_server.py
 	$(GOENV) go vet ./...
 	$(GOENV) go test ./...
@@ -30,7 +34,17 @@ install: build
 	install -m 0600 $(ENGINE)/agent_registry.py $(ENGINE_DIR)/agent_registry.py
 	for f in $(ENGINE)/test_*.py; do install -m 0600 $$f $(ENGINE_DIR)/$$(basename $$f); done
 
+desktop-test:
+	pnpm -C apps/desktop test
+
+desktop-app:
+	cd apps/desktop && pnpm tauri build --debug
+	@printf 'app: %s\n' "apps/desktop/src-tauri/target/debug/bundle/macos/skilldeck.app"
+
+check-constraints:
+	sh scripts/check-constraints.sh
+
 clean:
 	rm -rf .gocache .gopath skilldeck
 
-.PHONY: build test install clean
+.PHONY: build test install clean check-constraints desktop-test desktop-app

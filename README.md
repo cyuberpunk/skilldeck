@@ -1,182 +1,732 @@
-<div align="center">
-
 # skilldeck
 
-**A terminal workspace for AI coding-agent skills, profiles, MCP servers, and session telemetry.**
+**One library. Many agents. Only the skills the task needs.**
 
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24+-7AA2F7?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-6EE7B7?style=flat-square&logo=python&logoColor=11141D)](https://www.python.org)
 [![Bubble Tea](https://img.shields.io/badge/TUI-Bubble%20Tea%20%2B%20Lip%20Gloss-C4B5FD?style=flat-square)](https://github.com/charmbracelet/bubbletea)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FCD34D?style=flat-square)](LICENSE)
 
-*Stop paying 20k+ prompt tokens for idle skills and unused MCP tool schemas on every turn.*
+skilldeck keeps canonical agent skills in one library, then links only the skills a
+task needs into the folders that DSH, Claude Code, Codex, Cursor, OpenCode, Grok,
+Devin, OMP, Pi, and dozens of other agents already read.
 
-[Bahasa Indonesia](README-id.md) · [Install](#install) · [Usage](#usage) · [Profiles & Whitelist](#profiles-and-whitelist) · [Power Hacks](#hacks-and-workflows) · [Development](#how-to-develop) · [Contributing](CONTRIBUTING.md)
+It ships three surfaces over one Python engine:
 
-<br/>
+- a **TUI** for browsing and editing the active set,
+- a **CLI** for scripts, shell aliases, and agents,
+- a **desktop app** for people who prefer a window.
 
-<img src="docs/shots/skills.png" alt="skilldeck workspace" width="900"/>
+The engine is the only writer. The TUI, CLI, and desktop app all call it through a
+subprocess, so a change made in one surface is visible in the others.
 
-</div>
+[Bahasa Indonesia](README-id.md) · [Quick start](#quick-start) · [Screens](#screens) · [TUI guide](#the-tui) · [Tutorials](#tutorials) · [CLI](#cli-reference) · [Development](#development)
 
 ---
+
+## Screens
+
+The desktop app and the TUI read the same engine and the same state.
+
+### Desktop app
+
+![skilldeck desktop app on the Skills page, grouped by scope, with the duplicate code-review skill selected and the inspector open](docs/shots/readme-desktop-dark.png)
+
+### Terminal UI
+
+![skilldeck TUI in the Rex terminal showing project and global skill groups, with the inspector open on the selected frontend-ui-engineering skill](docs/shots/readme-tui.png)
 
 ## Why skilldeck exists
 
-Every coding agent loads its global skill catalog and connected MCP tool schemas into the system prompt on **every single turn**. When you collect 30+ skills and 5+ MCP servers across DSH, Claude Code, Codex, OpenCode, OMP, Pi, and Grok, your prompt balloons before you even type a message.
+Every coding agent loads its skill catalog and connected MCP tool schemas into the
+system prompt on every turn. Thirty skills and five MCP servers can add tens of
+thousands of tokens before you type a single word.
 
-Worse, storing your canonical skill library directly inside `~/.agents/skills` means agents that scan `~/.agents/skills` as a global root load **everything**, making "global off" a no-op.
+The usual fix is to delete skills. The better fix is to keep them and control where
+they are linked.
 
-**skilldeck** fixes this with two simple ideas:
+Two rules shape the design:
 
-1. **Keep the library out of load paths:** Canonical skills live in `~/.agents/library/skills`. Nothing loads that folder automatically.
-2. **Manage active sets via symlinks and profiles:** Switch between `coding`, `design`, `writing`, `ops`, or custom profiles from any directory, pin must-have skills/MCPs to an **always-on whitelist**, and inspect real invocation counts from your session transcripts.
+1. **The library is outside every load path.** Canonical skills live in
+   `~/.agents/library/skills`. No agent scans that folder, so nothing loads by accident.
+2. **A skill is active only where a symlink exists.** Global roots under the home
+   directory decide what loads everywhere. Project roots inside a repository decide
+   what loads for that repository.
 
-## The seamless loop
+Global does not mean "always". It means "linked into every detected global root".
+Turning a skill off removes those links and leaves the library copy untouched.
 
-One fact shapes the whole design: DSH re-scans skill directories as it runs, but it mounts MCP servers once at startup. So skills can change mid-session, while a new MCP server needs a restart.
+### What a skill state means
 
-So skilldeck is used at two boundaries, not in the middle of work:
-
-```
-┌─ before ──────────────────────────────────────────────────────────┐
-│ skilldeck --profile coding --repo ~/app   pick the set once       │
-│ or open the TUI:  a attach   space toggle   ! pin                 │
-└───────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼  start the agent session; the catalog now reflects it
-┌─ during ──────────────────────────────────────────────────────────┐
-│ edits here do not affect the running session, by design           │
-└───────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼  finish, review, close
-┌─ after ───────────────────────────────────────────────────────────┐
-│ skilldeck           press 4 usage, press 6 stale versions         │
-│ detach what was only for this task                                │
-└───────────────────────────────────────────────────────────────────┘
-```
-
-### What takes effect when
-
-Measured on DSH 0.2.1-rc.5, not assumed:
-
-| Change | Applies at | Cost |
+| State | What exists | Where it loads |
 |---|---|---|
-| Skill attached, detached, global on/off | the next agent step, while the session keeps running | free |
-| Profile applied | the next agent step | free |
-| Whitelist edited | the next agent step | free |
-| MCP server toggled, through DSH's own MCP manager | immediately, the tool mounts without a restart | the prompt prefix changes, provider cache is lost |
-| MCP server toggled, through skilldeck | after a DSH restart | same, plus a restart |
+| `both` | a global link and a project link | everywhere, including this repository |
+| `global` | a global link | in every session for every agent |
+| `project` | a project link | only in this repository |
+| `source` | a real folder in a project root | only in this repository, and it is not the library copy |
+| `dupe` | a real folder in a project root plus a global copy | the project copy shadows the global one |
+| `link` | a symlink in a project root with no global link | only this repository |
+| `off` | only the library copy | nowhere |
+| `archived` | a folder under `~/.dsh/skill-archive` | nowhere |
+| `pool` | a staged skill in `~/.dsh/skills-ondemand` | nowhere until linked |
+| `orphan` | a folder with no `SKILL.md` and no links | nowhere |
+| `broken` | a symlink whose target is gone | nowhere |
 
-How the skill result was measured: a probe skill was written into `~/.dsh/skills`, then loaded through the `skill` tool in the same session. The first call failed, the next step loaded it. Removed again, it disappeared on the next step. So a running session does pick up skill changes; it just does not pay for them until the step after.
+`source` and `dupe` are not the same thing. A source is a real skill folder that
+has not been adopted into the library. A duplicate is a second copy of a skill that
+already exists globally. skilldeck marks both, and the repair action keeps the global
+copy as the canonical one.
 
-MCP is different: DSH mounts servers at startup and keeps them in memory. Writing `mcp_manager.json` behind its back only takes effect at the next launch, and while DSH runs it can rewrite that file from memory, so the toggle may silently revert. Doing the same toggle inside DSH's MCP manager mounts the server immediately and needs no restart.
-That asymmetry is the reason the loop exists. Skill changes are cheap enough to make per step. MCP changes rebuild the prompt prefix, so collect them and pay one rebuild.
+### The link flow
 
-### Practical rules
+```mermaid
+flowchart LR
+  S[Skill source<br/>folder or git URL] --> L[(Library<br/>~/.agents/library/skills)]
+  L -->|global on| G[Global roots<br/>~/.dsh/skills, ~/.claude/skills, ...]
+  L -->|attach| P[Project roots<br/>.agents/skills, .claude/skills, ...]
+  G --> A[Agents]
+  P --> A
+  F[Profile JSON] -. replaces globals .-> G
+  W[Whitelist] -. protects .-> G
+```
 
-1. **Toggle skills per task.** Attach what the task needs, detach after. A detached skill costs zero tokens in sessions that do not need it.
-2. **Profiles instead of toggling ten skills.** One command replaces the whole global set.
-3. **Whitelist what must never be off.** Whitelisted skills survive every profile switch and refuse the off path.
-4. **Batch MCP edits.** Decide the server set once, restart once. Do not toggle a server mid-day for one query.
-5. **Check cost before a long session.** Panel 5 shows what each agent will send, so a 20k-token catalog never surprises you on turn three.
+### One task, end to end
 
-### What it cannot do
+```text
+before
+  pick the profile and attach the two skills this task needs
+  skilldeck --profile coding --repo ~/project/api
+  skilldeck --print skills --repo ~/project/api
 
-skilldeck writes links and config. It does not hot-reload a running agent, because no agent exposes a reload hook. If a change has to land mid-session, that is a limitation shared by every tool in this space.
+during
+  the agent session starts with a small catalog
+  MCP servers stay as they are
 
----
-## Screenshots
+after
+  detach the task-only skill, or leave it for tomorrow
+  skilldeck --turn-off api-design
+```
 
-<table>
-  <tr>
-    <td align="center">
-      <b>Skills grouped by scope</b><br/>
-      <img src="docs/shots/skills.png" alt="Skills by scope" width="440"/>
-    </td>
-    <td align="center">
-      <b>Skills grouped by collection</b><br/>
-      <img src="docs/shots/collection.png" alt="Skills by collection" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Overview: prompt budget</b><br/>
-      <img src="docs/shots/skills.png" alt="Overview budget" width="440"/>
-    </td>
-    <td align="center">
-      <b>Overview: what is connected</b><br/>
-      <img src="docs/shots/overview-connect.png" alt="Overview connect" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Profiles</b><br/>
-      <img src="docs/shots/profiles.png" alt="Profiles" width="440"/>
-    </td>
-    <td align="center">
-      <b>MCP servers and schema cost</b><br/>
-      <img src="docs/shots/mcp.png" alt="MCP servers" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Session cost preview</b><br/>
-      <img src="docs/shots/session.png" alt="Session preview" width="440"/>
-    </td>
-    <td align="center">
-      <b>Upstream version check</b><br/>
-      <img src="docs/shots/versions.png" alt="Versions" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Installed agents</b><br/>
-      <img src="docs/shots/agents.png" alt="Agents" width="440"/>
-    </td>
-    <td align="center">
-      <b>Skills that never load</b><br/>
-      <img src="docs/shots/idle.png" alt="Off scope" width="440"/>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>Transcript usage (30d)</b><br/>
-      <img src="docs/shots/usage.png" alt="Usage" width="440"/>
-    </td>
-    <td align="center">
-      <b>Every key</b><br/>
-      <img src="docs/shots/help.png" alt="Help" width="440"/>
-    </td>
-  </tr>
-</table>
+Skill changes reach a running DSH session on its next step. MCP changes through
+skilldeck need a DSH restart because DSH mounts MCP servers at startup. That
+asymmetry is why skilldeck is used at task boundaries, not in the middle of a turn.
 
 ---
 
-## Features
+## Quick start
 
-- **Adaptive workspace:** `workspace` rail on the left, the skills list and `overview` on top of the remaining area, and an `inspector` band under both. The tab strip hides itself when the rail is visible; the rail hides when the terminal is narrow.
-- **Grouped tree by default:** the list groups by scope (`both`, `global`, `project`, `pool`, `off`), or by the collection a skill came from (`addyosmani/agent-skills`, `pstack (Lauren)`). `t` cycles the grouping, `Enter` folds a group.
-- **Icons instead of pills:** a filled shape means the skill loads right now, a hollow or tiny one means it does not, each with its own colour.
-- **Parent rows carry weight:** a group header reads `12 skills (1.4k)`, so a group's prompt cost is visible without opening it.
-- **Switchable overview (`o`):** prompt budget and activity sparkline, or what is actually connected here: enabled MCP servers with tool counts, and the skills attached to this repository grouped by root.
-- **Agent coverage from the spec:** all 78 agents in the Agent Skills table, DSH and OMP included. Detection decides which roots receive links, so a skill global-on writes only into agents you actually run.
-- **Profiles that swap the whole global set:** applying a profile replaces the active globals, so yesterday's skills do not leak into today's task.
-- **Always-on whitelist (`!`):** pinned skills and MCP servers survive every profile switch, and refuse accidental disable.
-- **MCP cost visibility:** reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt tokens from recent DSH transcripts (`mcp measure`).
-- **Session cost preview:** what every agent sends at chat start (catalog lines plus MCP schemas), kept separate from skill bodies that load only on invocation.
-- **Upstream version check:** compares each library skill with the repository it came from, cached six hours.
-- **Installed agents only:** detects from `PATH` plus config directories, reports the manager that owns each binary, and never lists an agent you do not run.
-- **Scriptable:** `--print`, `--json`, `--color`, `--profile`, `--scope`, `--group`, `--overview`, and `--rail-width` all work without a TTY.
-- **Safe by default:** never deletes or overwrites a real directory, rejects path traversal names, writes state atomically with `0600`.
+### Install
+
+Homebrew on macOS or Linux:
+
+```bash
+brew install cyuberpunk/tap/skilldeck
+```
+
+From source:
+
+```bash
+git clone https://github.com/cyuberpunk/skilldeck.git
+cd skilldeck
+make test
+make install
+```
+
+`make install` puts the binary at `~/.local/bin/skilldeck` and the engine at
+`~/.agents/library/skills/skill-manager-engine/skill_manager.py`. Keep
+`~/.local/bin` in your `PATH`.
+
+Requirements:
+
+- Go 1.24+ to build the TUI.
+- Python 3.10+ for the engine. Standard library only, no pip packages.
+- zstd for reading compressed DSH transcripts in `usage` and `mcp measure`.
+- A Nerd Font for the rounded capsule keys. Optional, the layout works without it.
+
+### First run
+
+```bash
+cd ~/project/your-app
+skilldeck
+```
+
+The first screen is the Skills list for the current repository. If the library is
+empty, add something first:
+
+```bash
+# A local folder, scanned up to four levels deep for SKILL.md
+python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py add ~/Downloads/my-skills
+
+# A git repository
+python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py \
+  add https://github.com/obra/superpowers
+```
+
+`add` copies skills into the library but links nothing. New skills appear as `off`
+until you turn them on or attach them.
+
+---
+
+## The TUI
+
+Run `skilldeck` with no arguments for the current directory, or pass `--repo`:
+
+```bash
+skilldeck
+skilldeck --repo ~/project/api
+skilldeck --repo ~/project/api --group collection
+skilldeck --repo ~/project/api --panel tree
+```
+
+### Screen map
+
+```text
+┌ workspace ────┬─ ❯ ~/project/api/{agents, claude}/skills ──────────────┬─ overview ─────┐
+│ 1 Skills      │  project                                               │ budget / tree   │
+│ 2 Profiles    │    ├─ find-skills                    ◉  2 agents   81  │ or connect      │
+│ 3 MCP         │    ├─ impeccable                     ↪  4 agents  152  │                 │
+│ 4 Usage       │    ╰─ api-design                     ○  1 agent    46  │                 │
+│ 5 Session     │  global                                                │                 │
+│ 6 Versions    │    ├─ async-rust                     ●  5 agents  104  │                 │
+│ 7 Agents      │    ╰─ docs-writer                    ●  2 agents   73  │                 │
+│ 8 Help        │  off                                                   │                 │
+│               │    ╰─ old-prototype                  ○  0 agents   28  │                 │
+├───────────────┴────────────────────────────────────────────────────────┴─────────────────┤
+│ inspector / agent roots / skill tree                                                     │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+The rail hides on narrow terminals and a tab strip appears instead. The list,
+overview, and inspector adapt to the width.
+
+### Three ways to group
+
+Press `t` to cycle. The choice is part of the view, not the data.
+
+**Scope** is the default. It groups by where the skill is active. Inside a
+repository the project section comes first, and a skill that is both global and
+project appears there once. The project header is built from the roots that
+actually hold skills:
+
+```text
+❯ ~/project/api/{agents, claude}/skills
+  ├─ find-skills              ◉ 2 agents
+  ╰─ api-design               ○ 1 agent
+  global
+  ├─ async-rust               ● 5 agents
+  ╰─ docs-writer              ● 2 agents
+```
+
+**Collection** groups by the profile or repository that owns the skill. The owner
+string is kept exactly as recorded, so `obra/superpowers` and
+`anthropics/skills` stay capitalized. Hand-written skills go under
+`local (hand-written)` and sort last.
+
+**Flat** is one alphabetical list. It is the view for scanning, filtering, and
+answering "what is this skill and where does it live" without opening groups.
+Every row keeps a scope mark.
+
+`f` filters the list before grouping: all, loaded, global, project, both, off,
+broken.
+
+### Read a row
+
+```text
+impeccable                      ↪  4 agents    152
+```
+
+- **name** is the library folder name.
+- **mark** is the scope and the storage kind.
+- **agents** counts the distinct agent roots that carry the skill. `.agents/skills`
+  is one root even when thirteen agents read it.
+- **cost** is the catalog token estimate.
+
+| Mark | Meaning |
+|---|---|
+| `◉` | global and project. Red means duplicate real copies. |
+| `↪` | a project entry that is a symlink into the library. |
+| `●` | global. Open the Skill tree tab to see whether it is a link. |
+| `○` | project-owned real folder, off, or archived. The inspector gives the exact state. |
+| `◇` | staged in the on-demand pool. |
+| `◈` | orphan, a folder with no skill file. |
+| `✕` | broken link. |
+
+A filled shape generally means the skill loads. A hollow shape means it does not.
+The one exception is `source`: a real project folder loads, but it is not the
+library copy, so it is drawn hollow to make the difference visible.
+
+### Inspector and skill tree
+
+The bottom panel has two tabs for the Skills view. Press `T` to switch.
+
+**Inspector** answers "where does this skill load". It merges the old Folders and
+Active in sections into one list:
+
+```text
+active in · 2 of 3
+  ☑ .agents/skills      ~/project/api/.agents/skills
+  ☑ .claude/skills      ~/project/api/.claude/skills   + staged
+  ☐ .grok/skills        ~/project/api/.grok/skills
+stored in ~/project/api/.agents/skills/impeccable
+[ + Add another agent ]
+```
+
+The checkbox stages a change. It does not write yet. `stored in` names the root
+that holds the real folder, which is the path to edit when the skill is hand-written.
+There are no `dir` or `link` tags on agents: a symlink is a property of the skill,
+not of the agent.
+
+**Skill tree** is the same data as the list, grouped by root:
+
+```text
+.agents/skills
+  ├─ find-skills              ↪
+  ╰─ api-design               ▣
+.claude/skills
+  ╰─ find-skills              ↪
+
+▣ source folder
+↪ link to library
+● duplicate data
+○ off or archived
+```
+
+The tree updates when the list changes. Duplicate entries are marked red, and a
+linked global entry keeps its link mark.
+
+### Staged changes and Sync
+
+Nothing about a link changes when you press a checkbox. The TUI stages changes
+first, then applies them in one batch:
+
+```text
+  space / a / d / i
+        |
+        v
+   staged changes
+        |
+        +-- S  Sync    -> engine attach/detach for each root
+        +-- D  Discard -> drop the batch, write nothing
+```
+
+- `space` stages every root in the current panel scope on or off, based on whether
+  any root currently carries the skill.
+- `a` stages on, `d` stages off.
+- `i` enters root focus, where `space` toggles one root at a time.
+- The bar above the list shows the count. `S` applies. A failed root stays staged
+  and the status line reports how many changes failed. `D` clears the batch.
+
+Actions that are not link changes still apply immediately or use a confirmation:
+`!` toggles the whitelist, `*` toggles a favorite, `x` arms Archive, and `R` arms
+duplicate cleanup. A confirmation accepts `y`; any other key cancels.
+
+### Keys
+
+Navigation:
+
+| Key | Action |
+|---|---|
+| `j` / `k` or `↓` / `↑` | Move |
+| `g` / `G` | First / last row |
+| `Tab` / `Shift+Tab` | Next / previous view |
+| `1` to `8` | Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
+| `h` / `l` or `←` / `→` | Focus the rail or the main panel |
+| `]` / `[` | Widen or narrow the overview column |
+| `/` | Filter by name, `Esc` clears |
+| `q` | Quit |
+
+Skills:
+
+| Key | Action |
+|---|---|
+| `t` | Cycle Scope, Collection, Flat |
+| `f` | Cycle the scope filter |
+| `Enter` | Fold or unfold a group |
+| `space` | Stage all roots in the panel scope |
+| `a` / `d` | Stage all roots on / off |
+| `i` | Enter root focus |
+| `S` / `D` | Sync or discard staged changes |
+| `T` | Switch Inspector and Skill tree |
+| `o` | Cycle the overview: budget, tree, connect |
+| `x` | Archive the selected skill |
+| `R` | Resolve duplicate data |
+| `!` | Toggle the whitelist |
+| `*` | Toggle a favorite |
+
+Root focus:
+
+| Key | Action |
+|---|---|
+| `j` / `k` | Move between roots |
+| `space` | Stage that root on or off |
+| `g` / `G` | First / last root |
+| `S` / `D` | Sync or discard |
+| `i`, `Enter`, or `Esc` | Leave root focus |
+
+Profiles and MCP:
+
+| Key | Action |
+|---|---|
+| `Enter` on a profile | Apply its project list only |
+| `G` on a profile | Apply project and global lists |
+| `space` on an MCP server | Toggle it, with confirmation |
+| `!` on an MCP server | Toggle its whitelist pin |
+
+Agents:
+
+| Key | Action |
+|---|---|
+| `Enter` | Show the skills that agent reads |
+| `o` | Open its config directory |
+| `O` | Open its first skill directory |
+| `c` | Copy its config path |
+
+### Overview panel
+
+Press `o` to cycle three panels:
+
+- **budget** is the prompt cost: catalog tokens, MCP schema tokens, and an activity
+  sparkline.
+- **tree** is the linked-root view. It answers which roots carry which skills.
+- **connect** is what is wired into this repository: enabled MCP servers with tool
+  counts, and project skills grouped by root.
+
+Only enabled MCP servers and skills attached here appear in connect. A library-only
+skill costs nothing here and stays out.
+
+---
+
+## Tutorials
+
+### 1. Install a skill and turn it on globally
+
+```bash
+python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py \
+  add https://github.com/obra/superpowers
+skilldeck --print skills --group flat
+```
+
+`add` copies the skills into the library. They show as `off`.
+
+In the TUI:
+
+1. Press `f` until the filter reads `global`.
+2. Move to the skill.
+3. Press `space` to stage it in every detected global root.
+4. Press `S` to sync.
+
+Or do it in one command:
+
+```bash
+skilldeck --turn-on superpowers
+```
+
+That turns the skill on globally and keeps the project links that already exist.
+If you want a repository link too, use the TUI or `attach`.
+
+Verify:
+
+```bash
+skilldeck --print skills --scope global
+ls -l ~/.dsh/skills/superpowers
+```
+
+The link points at `~/.agents/library/skills/superpowers`.
+
+### 2. Set up one repository without touching globals
+
+```bash
+cd ~/project/api
+skilldeck
+```
+
+The inspector opens on project roots. Select a skill and press `space`. The
+header changes from `project` to `both` once the global copy also exists. Press
+`S` to write the project links.
+
+To toggle one agent only, press `i`, move to the root, and press `space`. The
+checkbox in the inspector shows the staged state before you sync.
+
+To make a profile do the same thing:
+
+```bash
+skilldeck --profile coding --repo ~/project/api
+```
+
+`--profile` is project-only by default. It applies the profile's `project` list
+and leaves the global set alone. Use `--with-global` when you really mean to
+replace globals:
+
+```bash
+skilldeck --profile full --with-global --repo ~/project/api
+```
+
+Verify what the repository reads:
+
+```bash
+skilldeck --print skills --repo ~/project/api
+skilldeck --print agents --repo ~/project/api
+```
+
+### 3. Switch between profiles
+
+Profiles are JSON files under `~/.agents/skill-profiles`. A project profile is a
+list of skills to attach in a repository. A global profile is a list to link into
+global roots.
+
+```bash
+skilldeck --profile coding --repo ~/project/api
+skilldeck --profile writing --repo ~/blog
+skilldeck --profile full --with-global
+```
+
+In the TUI, go to Profiles (press `2`):
+
+- `Enter` stages `profile-project`, the project-only apply.
+- `G` stages `profile-global`, which replaces the global set.
+- Press `y` at the confirmation prompt.
+
+The whitelist survives every apply. A whitelisted skill cannot be turned off by a
+profile, and its MCP server cannot be disabled.
+
+### 4. Fix duplicate data
+
+A duplicate is a real project folder next to a global copy of the same skill. The
+project copy shadows the library, so edits go to the wrong place and the two drift
+apart.
+
+In the TUI the row carries a red `◉`, the inspector says `duplicate copies`, and
+`R` arms the repair. The confirmation keeps the global copy, moves the duplicate
+real folder into a backup, and replaces the project entry with a symlink.
+
+From the CLI:
+
+```bash
+skilldeck --resolve-duplicate impeccable --repo ~/project/api
+```
+
+The default keep root is the global root. Content that differs is skipped, not
+silently overwritten. The engine reports each root it changed.
+
+Audit first if you are unsure:
+
+```bash
+skilldeck --audit
+```
+
+### 5. Repair links after moving the library
+
+Moving `~/.agents` leaves symlinks pointing at the old path. Run the project
+repair in three steps: relink what still matches the library, import project
+folders that are missing from the library, then prune dangling links.
+
+```bash
+skilldeck --repair-project --repo ~/project/api
+```
+
+The same flow through the engine:
+
+```bash
+ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
+python3 "$ENGINE" audit
+python3 "$ENGINE" relink --repo ~/project/api --dry-run
+python3 "$ENGINE" import --repo ~/project/api --project-only --dry-run
+python3 "$ENGINE" prune-links --repo ~/project/api --dry-run
+```
+
+Drop `--dry-run` only after the report looks right. `relink` compares
+`SKILL.md`, skips real folders, and leaves content that differs alone. `import`
+keeps a backup of each original folder. `prune-links` removes only links whose
+target is gone.
+
+### 6. Retire a skill without losing it
+
+Three levels, from reversible to permanent:
+
+```bash
+# Off: remove every global link, keep the library copy
+python3 "$ENGINE" global api-design off
+
+# Archive: move the library copy aside and record the roots that had it
+python3 "$ENGINE" archive api-design
+
+# Bring it back
+python3 "$ENGINE" unarchive api-design
+```
+
+Archive is not delete. The folder moves under `~/.dsh/skill-archive` and the state
+file records which roots were linked, so `unarchive` relinks exactly those roots.
+If a root now holds a real folder, it is skipped and reported.
+
+In the TUI, `x` arms Archive and a second `y` applies it. Off is a staged root
+change, not a destructive action.
+
+### 7. Script it or call it from an agent
+
+```bash
+# Print a view without a TTY
+skilldeck --print skills --color
+skilldeck --print mcp --repo ~/project/api
+
+# Machine-readable output
+skilldeck --json --print skills | jq '.skills[] | {name, scope}'
+
+# Apply a profile quietly from direnv
+skilldeck --profile coding --repo "$PWD" >/dev/null
+
+# Find what is loaded but never invoked
+skilldeck --json --print usage
+```
+
+An MCP client can drive the engine directly:
+
+```json
+{
+  "mcpServers": {
+    "skilldeck": {
+      "command": "python3",
+      "args": ["/Users/you/.agents/library/skills/skill-manager-engine/skill_manager.py", "serve-mcp"]
+    }
+  }
+}
+```
+
+---
+
+## CLI reference
+
+The CLI is the TUI state plus flags. It works without a TTY, which is what makes it
+useful in scripts and from agents.
+
+### Views and filters
+
+| Flag | Meaning |
+|---|---|
+| `--print VIEW` | Print one view: `skills`, `profiles`, `mcp`, `usage`, `session`, `versions`, `agents`, `help` |
+| `--json` | Machine-readable output |
+| `--color` | Keep truecolor ANSI when printing |
+| `--size WxH` | Render size for `--print`, default `126x40` |
+| `--repo PATH` | Repository to inspect, default current directory |
+| `--scope FILTER` | Filter the Skills view |
+| `--group scope\|collection\|flat` | Grouping mode |
+| `--flat`, `--tree` | Shortcuts for `--group flat` and `--group scope` |
+| `--panel inspector\|tree` | Inspector or Skill tree panel |
+| `--overview budget\|tree\|connect` | Right panel |
+| `--agent ID` | Limit the view to one agent |
+| `--favorite` | Only starred skills |
+| `--tag TAG` | Only skills with a tag |
+| `--rail-width N` | Workspace rail width |
+
+### Actions
+
+| Flag | Effect |
+|---|---|
+| `--profile NAME` | Apply a profile, project-only by default |
+| `--with-global` | With `--profile`, also replace the global set |
+| `--profile-scope project\|global` | Explicit profile scope |
+| `--turn-on NAME` | Turn the skill on globally, keeping existing project links |
+| `--turn-off NAME` | Remove the skill from every project and global root |
+| `--resolve-duplicate NAME` | Collapse duplicate copies, keeping the global root |
+| `--repair-project` | Relink, import missing project skills, prune dangling links |
+| `--audit` | Report dangling links and library mismatches |
+
+`--turn-off` is a blanket unlink. It does not archive and it does not delete the
+library copy. `--turn-on` needs a library copy. If a skill exists only as a real
+project folder, adopt it first:
+
+```bash
+python3 "$ENGINE" adopt api-design ~/project/api --root .claude/skills --scope project
+```
+
+### Examples
+
+```bash
+# A compact status line
+skilldeck --json --print skills --scope loaded | jq '.skills | length'
+
+# Inspect this repository exactly as the TUI sees it
+skilldeck --repo . --print skills --group scope --panel tree
+
+# Preview a profile change without opening the TUI
+skilldeck --profile coding --repo .
+
+# Script a cleanup
+skilldeck --audit
+skilldeck --repair-project --repo ~/project/api
+
+# Version
+skilldeck -v
+```
+
+### Direct engine commands
+
+The engine is callable on its own. This is the layer to script when the TUI does not
+expose a switch yet.
+
+```bash
+ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
+
+python3 "$ENGINE" scan --managed
+python3 "$ENGINE" global rust-testing on
+python3 "$ENGINE" global rust-testing off
+python3 "$ENGINE" attach spec-driven-development ~/project/my-app
+python3 "$ENGINE" detach spec-driven-development ~/project/my-app
+python3 "$ENGINE" profiles
+python3 "$ENGINE" profile coding --repo ~/project/my-app --no-global
+python3 "$ENGINE" whitelist list
+python3 "$ENGINE" whitelist add skill async-rust
+python3 "$ENGINE" whitelist add mcp teable
+python3 "$ENGINE" mcp list
+python3 "$ENGINE" mcp measure
+python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
+python3 "$ENGINE" add ~/Downloads/my-skills
+python3 "$ENGINE" add https://github.com/owner/skills
+python3 "$ENGINE" import --dry-run
+python3 "$ENGINE" import --repo ~/project/my-app --project-only --dry-run
+python3 "$ENGINE" cleanup api-design ~/project/my-app --keep .dsh/skills --dry-run
+python3 "$ENGINE" favorite ui-taste on
+python3 "$ENGINE" tag add ui-taste review
+python3 "$ENGINE" config
+```
+
+`--dry-run` is supported by every write command that can preview a batch. Run it
+before `import`, `cleanup`, `repair`, `relink`, and `prune-links` on a real home.
+
+### Custom agent paths
+
+An agent that is not in the built-in registry can still be managed by naming its
+skill folders in `~/.config/skilldeck/agents.json`:
+
+```json
+{"global": [".myskills/skills"], "project": [".myskills/skills"]}
+```
+
+Paths are relative to the home folder for `global` and to the repository for
+`project`. Absolute paths, `~`, and `..` are ignored. `skilldeck` reports which
+entries were dropped through `config`.
 
 ---
 
 ## Supported agents
 
-skilldeck covers every agent in the [Agent Skills specification](https://agentskills.io) table, DSH and OMP included. Each row names the project root inside a repository and the global root under your home directory.
+skilldeck covers every agent in the [Agent Skills specification](https://agentskills.io)
+table, DSH and OMP included. Detection decides which roots receive links, so a skill
+turn-on writes only into agents you actually run.
 
-**Links are only written into the roots of agents detected on this machine.** A repository root such as `.agents/skills` is shared by thirteen agents, so writing sixty-five global roots for every skill would be noise: skilldeck detects first, then writes.
+| Agent | Project root | Global root |
+|---|---|---|
+| DSH | `.dsh/skills` | `.dsh/skills` |
+| Claude Code | `.claude/skills` | `.claude/skills` |
+| Codex | `.agents/skills` | `.codex/skills` |
+| Cursor | `.agents/skills` | `.cursor/skills` |
+| Gemini CLI | `.agents/skills` | `.gemini/skills` |
+| GitHub Copilot | `.agents/skills` | `.copilot/skills` |
+| Grok Build | `.grok/skills` | `.grok/skills` |
+| Devin for Terminal | `.devin/skills` | `.config/devin/skills` |
+| OpenCode | `.agents/skills` | `.config/opencode/skills` |
+| OMP | `.omp/skills` | `.omp/agent/skills` |
+| Pi | `.agents/skills` | `.pi/agent/skills` |
+| Windsurf | `.windsurf/skills` | `.codeium/windsurf/skills` |
 
 <details>
 <summary>All 78 supported agents</summary>
@@ -264,500 +814,13 @@ skilldeck covers every agent in the [Agent Skills specification](https://agentsk
 
 </details>
 
-Adding an agent is one row in `engine/agent_registry.py`: name, the CLI ids it answers to, the project skill root, and the global skill root. Detection, the Agents page, and link writes all read that table.
-
----
-
-## Install
-
-### Prerequisites
-
-- **Go 1.24+** (to build the TUI binary)
-- **Python 3.10+** (standard library only, zero pip dependencies)
-- **zstd** (optional, required only for reading compressed DSH transcripts in `usage` / `mcp measure`)
-- A **Nerd Font** (such as JetBrains Mono Nerd Font) for rounded capsule pills (`` / ``)
-
-### Homebrew (macOS & Linux)
-
-```bash
-brew tap cyuberpunk/tap
-brew install skilldeck
-```
-
-Or in one command:
-
-```bash
-brew install cyuberpunk/tap/skilldeck
-```
-
-### Build from source
-
-```bash
-git clone https://github.com/cyuberpunk/skilldeck.git
-cd skilldeck
-make test
-make install
-```
-
-`make install` puts the TUI binary at `~/.local/bin/skilldeck` and the engine at `~/.agents/library/skills/skill-manager-engine/skill_manager.py`. Make sure `~/.local/bin` is in your `PATH`.
-
----
-
-## Usage
-
-### Interactive TUI
-
-Run `skilldeck` from any repository (or any folder):
-
-```bash
-# Open the TUI for the current directory
-skilldeck
-
-# Target a specific repository
-skilldeck --repo ~/project/my-app
-
-# Apply a profile first, then open the TUI (exits cleanly with code 0 when piped / no TTY)
-skilldeck --profile coding
-skilldeck --profile design --repo ~/project/landing-page
-```
-
-### Keyboard navigation
-
-| Key | Action |
-|---|---|
-| `j` / `k` or `↑` / `↓` | Move cursor |
-| `g` / `G` | Jump to first / last row |
-| `Tab` / `Shift+Tab` | Cycle views smoothly |
-| `1`-`8` | Jump to Skills, Profiles, MCP, Usage, Session, Versions, Agents, Help |
-| `f` | Cycle the scope filter: all, loaded, global, project, both, off |
-| `Enter` | Fold or unfold the selected source collection |
-| `t` | Switch between grouped tree and flat list |
-| `o` | Switch the overview panel: budget or connect |
-| `]` / `[` | Widen or narrow the overview column |
-| `o` | Agents panel: open the selected agent config dir in your file manager |
-| `O` | Agents panel: open its first skill directory |
-| `c` | Agents panel: copy its config path to the clipboard |
-| `h` / `l` or `←` / `→` | Switch focus between left `workspace` rail and main panel |
-| `/` | Filter skills by name (`Esc` resets) |
-| `Space` | Toggle global skill on/off or toggle MCP server (confirms `y/n`) |
-| `!` | Pin or unpin item in the always-on whitelist |
-| `a` / `d` | Attach / detach skill in the current repository |
-| `Enter` | Apply selected profile (or focus main panel from sidebar) |
-| `q` | Quit |
-
-### Non-interactive CLI & JSON output
-
-Great for shell scripts, status bars, and AI agents:
-
-```bash
-# Print any view without a TTY (add --color to keep truecolor ANSI)
-skilldeck --print skills
-skilldeck --print mcp --color
-
-# Machine-readable JSON
-skilldeck --json --print skills
-skilldeck --json --print profiles
-skilldeck --json --print mcp
-skilldeck --json --print usage
-```
-
-### Custom agent paths
-
-An agent that is not in the built-in registry can still be managed by naming its
-skill folders in `~/.config/skilldeck/agents.json`:
-
-```json
-{"global": [".myskills/skills"], "project": [".myskills/skills"]}
-```
-
-Paths are relative to the home folder for `global` and to the repository for
-`project`. Absolute paths, `~` and `..` are ignored, and `skilldeck` reports which
-entries were dropped through `config`. The roots behave like any other agent
-root: attach, detach, scan and the TUI all see them.
-
-### Direct engine commands
-
-```bash
-ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
-
-python3 "$ENGINE" scan --managed
-python3 "$ENGINE" global rust-testing on
-python3 "$ENGINE" attach spec-driven-development ~/project/my-app
-python3 "$ENGINE" detach spec-driven-development ~/project/my-app
-python3 "$ENGINE" profiles
-python3 "$ENGINE" profile coding --repo ~/project/my-app
-python3 "$ENGINE" whitelist list
-python3 "$ENGINE" whitelist add skill async-rust
-python3 "$ENGINE" whitelist add mcp teable
-python3 "$ENGINE" whitelist remove skill async-rust
-python3 "$ENGINE" mcp list
-python3 "$ENGINE" mcp measure
-python3 "$ENGINE" mcp off DoopDesign
-python3 "$ENGINE" usage --since 30 --repo ~/project/my-app
-python3 "$ENGINE" add ~/Downloads/my-skills   # copy a folder into the library
-python3 "$ENGINE" favorite ui-taste on       # star a skill, no links change
-python3 "$ENGINE" tag add ui-taste review   # personal tag, local only
-python3 "$ENGINE" scan --favorite           # only starred
-python3 "$ENGINE" scan --tag review         # only tagged review
-python3 "$ENGINE" config                    # custom agent roots, if any
-python3 "$ENGINE" add https://github.com/owner/skills   # shallow clone, copy skills
-python3 "$ENGINE" import --dry-run            # what would be adopted
-python3 "$ENGINE" import                      # adopt, link back, keep a backup
-```
-
-`import` takes skills that already sit in agent folders and are missing from the
-library, copies each into `~/.agents/library/skills`, keeps the original under
-`~/.dsh/import-backup/<timestamp>/`, then replaces the agent entry with a symlink.
-Nothing is deleted, and a library skill with the same name but different content
-is reported as a conflict and left untouched. Run it with `--dry-run` first.
-
-It also works for a project: `python3 "$ENGINE" import --repo ~/project/my-app`.
-
-`add` copies skills from a local folder or a git URL into the library. It finds every
-folder holding a `SKILL.md` (four levels deep), skips names the library already has, and
-does not attach anything: the skills show up as `off` until you attach them.
-
----
-
-## Use skilldeck from an agent (MCP)
-
-The engine can speak MCP over stdio, so an agent can read and change skill state
-itself. Point any MCP client at the engine and add `serve-mcp`:
-
-```json
-{
-  "mcpServers": {
-    "skilldeck": {
-      "command": "python3",
-      "args": ["/Users/you/.agents/library/skills/skill-manager-engine/skill_manager.py", "serve-mcp"]
-    }
-  }
-}
-```
-
-Tools it exposes: `scan_skills`, `attach_skill`, `detach_skill`, `set_favorite`,
-`check_versions`. Every call runs through the same engine as the TUI, so the two
-never disagree. Destructive operations stay out: nothing here deletes a skill.
-
-## How to use skilldeck
-
-### Activate a skill globally
-
-A global skill loads in every session of the agent it is linked into.
-
-    skilldeck                     # press 1 for Skills, move with j/k
-    space                         # toggle global on/off (asks y/n)
-
-Or from a shell:
-
-    ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
-    python3 "$ENGINE" global rust-testing on
-    python3 "$ENGINE" global rust-testing off
-
-Global writes a symlink into every agent home it supports: \`~/.dsh/skills\`, \`~/.claude/skills\`, \`~/.config/opencode/skills\`, \`~/.omp/agent/skills\`, \`.pi/agent/skills\`, \`~/.codex/skills\`. The skill stays off until you turn it on again.
-
-### Activate a skill for one project only
-
-A project skill loads only when the agent runs inside that repository.
-
-    cd ~/project/my-app
-    skilldeck                      # press a on a skill to attach
-    skilldeck --repo ~/project/my-app
-
-Or:
-
-    python3 "$ENGINE" attach spec-driven-development ~/project/my-app
-    python3 "$ENGINE" detach spec-driven-development ~/project/my-app
-
-Attach writes \`.agents/skills/<name>\` and \`.claude/skills/<name>\` in that repo. Detach removes only symlinks the engine owns; it never deletes a real directory. Repos that already have \`.opencode/skills\`, \`.omp/skills\`, \`.pi/skills\`, or \`.codex/skills\` are linked too.
-
-### Use a profile instead of toggling one by one
-
-A profile is a named set of globals and project skills.
-
-    skilldeck --profile coding
-    python3 "$ENGINE" profile coding --repo ~/project/my-app
-    python3 "$ENGINE" profiles
-
-Applying a profile replaces the active global set: skills not listed stop loading. Whitelisted skills survive that replacement.
-
-### MCP servers
-
-    skilldeck                      # press 3 for MCP, space toggles (asks y/n)
-    python3 "$ENGINE" mcp list
-    python3 "$ENGINE" mcp measure
-    python3 "$ENGINE" mcp off DoopDesign
-
-A toggle writes \`~/.dsh/storages/mcp_manager.json\`. Restart DSH to apply it, because the running process mounted the old server set.
-
-\`mcp measure\` reads the newest DSH transcript, counts each server's tools, and caches the exact schema cost. Run it after adding or removing a server.
-
-### Estimated cost per session
-
-Press 5 for Session. Each row is one agent and the tokens it sends when a chat starts.
-
-| What | When it is sent | Rough size here |
-|---|---|---|
-| Skill catalog line (\`- name: description\`) | Once at chat start, reused from cache | ~104 tok per skill |
-| Skill body (whole SKILL.md) | Only when the skill is invoked | ~1.7k tok per skill |
-| MCP tool schemas | Once at chat start, per enabled server | ~16.7k tok for 2 servers |
-
-The Skills view now shows the catalog number, because that is what every session pays. The inspector shows both: \`CATALOG\` per session start, \`BODY\` only when invoked.
-
-To measure from a shell:
-
-    python3 "$ENGINE" preview --repo ~/project/franplus
-
-    agent      skills  catalog     mcp   total  bodies
-    dsh            13     1533   16652   18185   26448
-    claude         16     1787       0    1787   31951
-    opencode       40     4770       0    4770  151207
-
-Read it as: DSH sends 1,533 tokens of skill lines plus 16,652 tokens of MCP schemas, so ~18k before the first message. Claude sends 1,787. Bodies are the cost you would pay only if every listed skill were loaded in full.
-
-### Continuous chat
-
-The catalog and MCP schemas are part of the prompt prefix, sent once and then reused from the provider cache. A long conversation does not re-pay the catalog on every turn; it pays cache reads. What grows during a chat is the transcript, not the skill catalog.
-
-Two things still cost on every step:
-
-- A cache miss. Adding a server, changing the catalog, or switching model clears the prefix and the whole prefix is re-sent.
-- A body load. Invoking a skill inserts its full text into the transcript, and that text stays for the rest of the session.
-
-So the lever is what is enabled globally, not how long you talk.
-
-### Preview at session start
-
-Press 5. The list shows per agent: skill count, catalog cost, and MCP cost. Selecting an agent lists the exact skills it would see and where each one comes from (\`user:.dsh/skills\`, \`repo:.claude/skills\`). Agents differ: Claude reads \`~/.claude/skills\`, DSH reads \`~/.dsh/skills\` plus \`~/.agents/skills\`, OpenCode reads its own tree. The preview measures each file the agent would actually read, so the numbers are comparable.
-
-### Is a skill up to date?
-
-Press 6 for Versions. Every library skill is compared with the repository it was installed from.
-
-| Status | Meaning |
-|---|---|
-| \`current\` | Local file matches upstream at the pinned commit or HEAD |
-| \`outdated\` | Upstream moved, or the content hash differs |
-| \`unpinned\` | Installed without a commit and the lock has no repo path |
-| \`local\` | Not installed from a repository |
-| \`unknown\` | Upstream not reachable |
-
-    python3 "$ENGINE" versions
-    python3 "$ENGINE" versions --refresh
-    python3 "$ENGINE" versions --json
-
-Checks use the GitHub API against the recorded source and are cached for 6 hours, so opening the panel is instant after the first run. Press \`r\` to force a recheck.
----
-
-
-The list is a tree grouped by the collection each skill came from, so you can see
-at a glance that twelve skills belong to `addyosmani/agent-skills` and five to
-`rewrite-rs/skills`.
-
-```
-◉ addyosmani/agent-skills                        12 skills (1.9k)
-  ON global ├─ code-review-and-quality             ━────  189
-  ON global ├─ debugging-and-error-recovery        ━────  201
-  ON global ╰─ security-and-hardening              ━─────  244
-◉ rewrite-rs/skills                                 5 skills (0.6k)
-  ON global ├─ async-rust                          ━────  104
-  ON global ╰─ rust-testing                        ━────   97
-```
-
-`Enter` folds the selected collection, `t` switches to a flat list. The group name
-comes from the `source` field in `~/.agents/.skill-lock.json`, so it is the repo the
-skill was installed from, not the agent that loads it. Hand-written skills land in
-`local (hand-written)`. Two sources carry a friendlier label on purpose:
-`tersio/pstack` shows as `pstack (Lauren)`.
-
-The tab strip hides itself when the terminal is wide enough for the `workspace`
-rail, since the rail already lists every view. Narrow terminals drop the rail and
-bring the tabs back.
-
-### Which skills are actually loading
-
-Every row starts with one icon and a colour. No pills, no `ON`/`OFF` prefix:
-the icon shape carries that meaning.
-
-| Icon | Scope | Meaning |
-|---|---|---|
-| `◉` | `both` | linked globally and in this repository |
-| `●` | `global` | linked into the user-level roots, so every session of that agent pays for it |
-| `○` | `project` | linked only into a skill root that exists in this repository |
-| `◇` | `pool` | staged in `~/.dsh/skills-ondemand`, not linked yet |
-| `·` | `off` | sits in `~/.agents/library/skills` and is linked nowhere, so it never loads |
-| `✕` | `broken` | a link points at a directory that no longer exists |
-| `▣` | `archived` | moved to `~/.dsh/skill-archive` |
-
-A filled shape means the skill loads right now; hollow or tiny means it does not.
-The worst state to have is a skill you believe is loading and is not: that is `off`.
-
-### Grouping
-
-The list is grouped by scope, and a repository panel puts the project first. Inside
-a repo, `both` folds into the project section, because a skill that is global and
-project is still attached here:
-
-```
-   /project/franplus/agents,claude,devin,grok/skills
-  ├─ find-skills                    ◉ 2 agents     81
-  ├─ impeccable                     ◉ 4 agents    152
-  ├─ documentation-and-adrs            4 agents    120
-  ╰─ ui-taste                          1 agent      73
-     global                            52 skills (15.3k)
-  ├─ agent-canvas                      1 agent      42
-  ╰─ async-rust                      ↪ 5 agents    104
-```
-
-Read one row as a sentence: the name, an optional mark, how many agent folders
-carry it, and what it costs. Two marks exist and both sit after the name so the
-names stay aligned:
-
-| Mark | Meaning |
-|---|---|
-| `◉` | the skill is both global and attached to this repository |
-| `↪` | the entry in its root is a symlink into the library, not a copied directory |
-
-`AGENTS` counts distinct agent folders, not agents that read the skill:
-`.agents/skills` is one folder even though thirteen agents read it. The inspector
-lists every folder with `↪ link` or `▣ dir` and whether it is project or global.
-
-The left rail carries the legend, including how many skills are symlinks, and the
-tab strip hides itself when the rail is visible.
-
-Press `t` to cycle the grouping: **scope**, **collection** (the repo a skill came
-from, such as `addyosmani/agent-skills` or `pstack (Lauren)`), or **flat**. `Enter`
-folds the group under the cursor.
-
-### Grouping by collection
-
-Press `t` twice for the collection view. It keeps the scope sections and adds the
-source repository as a third level, so the tree answers where a skill came from
-inside the question of whether it loads here:
-
-```
-❯ /project/franplus/agents,claude,devin,grok/skills
-  ├─ local (hand-written)
-  │  ├─ documentation-and-adrs          4 agents    120
-  │  ├─ planning-and-task-breakdown     4 agents     68
-  │  ╰─ spec-driven-development         4 agents    152
-  ├─ pbakaus/impeccable
-  │  ╰─ impeccable                    ◉ 4 agents    152
-  ╰─ vercel-labs/skills
-     ╰─ find-skills                   ◉ 2 agents     81
-     global                                52 skills (15.3k)
-  ├─ Agents365-ai/mermaid-skill
-  │  ╰─ mermaid-skill                   1 agent     127
-  ╰─ Docsbook-io/docs-skills
-     ├─ docs-automate                   1 agent     198
-     ╰─ docs-manage                     1 agent     235
-```
-
-Level one is the scope, the same projection the project header already uses. Level
-two is the collection, with the vertical guide kept while more collections follow.
-Level three is the skill. A scope header still totals its skills and their catalog
-cost; a collection header stays bare so the row is not crowded.
-
-
-### What the overview panel shows
-
-Press `o` to switch the right panel.
-
-**budget** (default) is the prompt cost: total catalog tokens, MCP schema tokens,
-and an activity sparkline.
-
-**connect** answers what is wired into this repository right now:
-
-```
-MCP CONNECTED 2
-● DoopDesign 74 tools
-● teable 13 tools
-config ~/.dsh/storages/mcp_manager.json
-─────────────────────────
-PROJECT SKILLS 12
-◉ .agents/skills
-├─ documentation-and-adrs
-├─ planning-and-task-breakdown
-╰─ spec-driven-development
-◉ .claude/skills
-├─ find-skills
-╰─ impeccable
-```
-
-Only enabled MCP servers and skills attached to this repo are listed. Library-only
-skills stay out, because they cost nothing here. Each skill shows the root that
-links it.
-
-Widen or narrow the column with `]` and `[`. The default is a little wider than a
-quarter of the terminal, and the width clamps between 24 and 46 columns.
-### Why one skill appears in several roots
-
-Each agent reads its own project root. That is the point of the layout:
-
-- `.claude/skills` is read by Claude Code only.
-- `.devin/skills` is read by Devin for Terminal only.
-- `.grok/skills` is read by Grok Build only.
-- `.agents/skills` is the shared root that thirteen agents read, including Amp, Cline, Codex, Cursor, Gemini CLI, and Copilot.
-
-So a skill attached to a repository can appear four times because four agents were attached, not because skilldeck counted it four times. The connect overview labels each root with the agents it serves:
-
-```
-ATTACHED HERE 6 · 2 also global · 15 links
-◉ .agents/skills  (5 agents)
-◉ .claude/skills  (Claude)
-◉ .devin/skills   (Devin)
-◉ .grok/skills    (Grok)
-```
-
-`ATTACHED HERE` counts unique skills, `links` counts the symlinks. The shipped installers use symlinks here too, so `.devin/skills/foo` and `.grok/skills/foo` point back at `.agents/skills/foo` rather than duplicating the files.
-
-### What a single agent actually reads
-
-The list is an aggregate across every root. To see one agent's view, select it on the Agents panel and press `s`, or run `skilldeck --print skills --agent claude`.
-
-Checked against each project's own documentation, not only the spec table:
-
-| Agent | Reads | Notes |
-|---|---|---|
-| Claude Code | `.claude/skills`, `~/.claude/skills` | does not read `.agents/skills` on its own |
-| Grok Build | `.grok/skills` and `.agents/skills` at every tier, plus `.claude/skills` and `.cursor/skills` as compatibility | first match wins: working directory, repo, then user; deduplicated by name |
-| Devin for Terminal | `.agents/skills`, `.devin/skills`, `.windsurf/skills`, `.kiro/skills` | also imports `.claude/skills`, `.github/skills`, and `.codex/skills` |
-| Codex, Gemini CLI, Cline, Cursor, and eight more | `.agents/skills` | the shared root |
-
-That is why `.agents/skills` is the portable place for a canonical skill: most agents read it natively. Claude Code is the notable exception, which is why a link into `.claude/skills` exists too.
-
-skilldeck models each agent's primary roots. Compatibility paths such as Grok reading `.claude/skills` are not modelled, so the per-agent view can under-report for those agents.
-
-### Which agents are installed
-
-Press 7 for Agents. Only agents detected on this machine appear, so the page never lists a provider you do not run.
-
-| Column | Meaning |
-|---|---|
-| `AGENT` | canonical name |
-| `MANAGER` | who installed the binary: `mise`, `npm`, `pnpm`, `yarn`, `bun`, `brew`, or `local` |
-| `SKILLS` | skills that agent reads right now, user roots plus this repo |
-| `VERSION` | first line of `<binary> --version` |
-
-Detection combines `PATH` lookups with config directories (`~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.omp`, `~/.pi`, `~/.grok`, `~/.devin`, `~/.cursor`, `~/.gemini`, `~/.dsh`). An agent with a config directory but no binary still appears, and its inspector says so. From a shell:
-
-    python3 "$ENGINE" agents --repo ~/project/app
-    python3 "$ENGINE" agents --json | jq '.agents[] | {name, manager, skills, mcp}'
-
-### Repair links after moving the library
-
-Moving the library leaves symlinks pointing at the old path. Audit them, then relink the ones whose skill still exists:
-
-    python3 "$ENGINE" audit
-    python3 "$ENGINE" repair          # report only
-    python3 "$ENGINE" repair --yes    # relink what the library still has
-
-Links to skills that are no longer in the library are left untouched and reported.
+Adding an agent is one row in `packages/engine/agent_registry.py`: name, CLI ids,
+project skill root, global skill root. Detection, the Agents page, and link writes
+all read that table.
 
 ---
 
 ## Profiles and whitelist
-
 
 Profiles live in `~/.agents/skill-profiles/<name>.json`:
 
@@ -765,252 +828,173 @@ Profiles live in `~/.agents/skill-profiles/<name>.json`:
 {
   "name": "coding",
   "description": "Rust and backend work",
-  "global": [
-    "rust-testing",
-    "rust-errors",
-    "idiomatic-rust",
-    "async-rust",
-    "diagnose"
-  ],
-  "project": [
-    "documentation-and-adrs",
-    "spec-driven-development"
-  ],
+  "global": ["rust-testing", "rust-errors", "async-rust"],
+  "project": ["documentation-and-adrs", "spec-driven-development"],
   "mcp": []
 }
 ```
 
-- Applying a profile validates that every skill exists in `~/.agents/library/skills` **before** writing anything.
-- Switching from `coding` to `design` removes global symlinks not listed in `design`, **except** entries in the whitelist.
-- Whitelisted skills and MCP servers stay active across every profile switch and refuse `global <name> off` / `mcp off <name>` until you explicitly unpin them.
+- Applying a profile validates every skill before writing anything.
+- A project-only apply reads `project` and leaves globals alone.
+- A with-global apply reads both lists and replaces the global set, except
+  whitelisted entries.
+- Whitelisted skills and MCP servers stay active across every profile switch and
+  refuse `global <name> off` or `mcp off <name>` until unpinned.
 
----
-
-## Hacks and workflows
-
-### 1. Auto-switch profile when entering a repo (`direnv`)
-
-Put this in a repo's `.envrc`:
-
-```bash
-skilldeck --profile coding --repo "$PWD" >/dev/null
-```
-
-Because `skilldeck --profile` detects non-TTY stdout and exits cleanly with status 0, entering the folder updates your skill set silently.
-
-### 2. Shell aliases for instant context switching
-
-```bash
-alias sd="skilldeck"
-alias sd-code="skilldeck --profile coding"
-alias sd-design="skilldeck --profile design"
-alias sd-write="skilldeck --profile writing"
-alias sd-cost="skilldeck --print mcp"
-```
-
-### 3. Find dead weight you never actually invoke
-
-Compare what you load globally against what agents actually called in the last 30 days:
-
-```bash
-ENGINE=~/.agents/library/skills/skill-manager-engine/skill_manager.py
-python3 "$ENGINE" usage --since 30
-python3 "$ENGINE" scan --managed
-```
-
-Any heavy global skill (>5k tokens) with 0 invocations is a strong candidate to drop from your default profile and attach per project only when needed.
-
-### 4. Re-measure MCP prompt overhead after adding a server
-
-```bash
-python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py mcp measure
-```
-
-This parses `ToolArgsMap` and `ToolOutputMap` from your newest DSH session transcript and caches the exact tool count and token budget per MCP server in `~/.agents/skill-state.json`.
-
-### 5. Use a custom library or test in an isolated sandbox
-
-```bash
-python3 packages/engine/skill_manager.py --home /tmp/fake-home scan
-SKILL_MANAGER_ENGINE=$PWD/packages/engine/skill_manager.py ./skilldeck --repo /tmp/fake-repo
-```
+The desktop Skills and Profiles pages default to project-only as well. This is the
+safe default: changing the global set affects every repository on the machine.
 
 ---
 
 ## Where disabled skills go
 
-"Disabled" is not one state. Nothing is deleted, and each state has a different reason to exist:
-
-```
-~/.agents/library/skills/        the library: everything you own, nothing loads it
-        │
-        ├─ symlink into ~/.dsh/skills, ~/.claude/skills, ...      → loads globally
-        ├─ symlink into <repo>/.agents/skills, <repo>/.claude/skills → loads in that repo
-        │
-        ├─ ~/.dsh/skills-ondemand/    pool: staged for a later profile, not linked
-        └─ ~/.dsh/skill-archive/      archived: out of the way, still on disk
+```text
+~/.agents/library/skills/<name>       canonical, never scanned by agents
+          |
+          +-- global off -----------> links removed, folder stays
+          |
+          +-- archive --------------> ~/.dsh/skill-archive/<name>-<stamp>
+          |
+          +-- delete / purge -------> folder and links removed
 ```
 
-| State | Where the files are | Loads? | How to get there |
+| Action | Folder moves? | Reversible? | Command |
 |---|---|---|---|
-| `off` | `~/.agents/library/skills/<name>` | no | default state; `space` to turn off |
-| `pool` | `~/.dsh/skills-ondemand/<name>` | no | engine `archive`/`pool` staging |
-| `archived` | `~/.dsh/skill-archive/<name>` | no | `archive <name>` |
-| `project` | library, linked into `<repo>/.agents/skills` etc. | only in that repo | `a` or `attach` |
-| `global` | library, linked into the user roots | every session | `space` or `global <name> on` |
-| `both` | both of the above | everywhere | attach a global skill |
+| global off | no | yes, turn on again | `global <name> off` |
+| project detach | no | yes, attach again | `detach <name> <repo>` |
+| archive | yes, to the archive | yes, `unarchive` | `archive <name>` |
+| purge | no, deleted | no | `purge <name>` |
 
-Turning a skill off **removes only symlinks**. The library copy is untouched, so the next `space` is instant and cannot lose edits.
-
-Detaching from a repo removes only the repo link. Archiving moves the library folder, which is the only operation that changes where the files are; `restore` puts them back.
-
-Nothing is removed from `~/.agents/library/skills` by skilldeck itself. That is deliberate: a skill manager that loses your work once is not a tool you use twice.
+Nothing is removed from the library by turning a skill off. That is deliberate: a
+skill manager that loses work once is not a tool you use twice. Purge exists, but
+it is a second step after archive and refuses an unarchived skill.
 
 ---
-## Notes and tradeoffs
 
-Every design choice here has a cost. These are the ones that will actually bite:
+## Data layout
 
-| Decision | What you pay for it |
-|---|---|
-| The library lives outside every load path | one indirection: nothing is active until skilldeck or the engine links it. A fresh skill is invisible until you enable it. |
-| Activation means a symlink, not a flag | an agent that reads a skill from its own private config cannot be overridden. skilldeck reports what it can see, not what every agent might do internally. |
-| Changes land at the next session boundary | no hot reload. Long sessions do not see edits made after they started. |
-| MCP toggles need a DSH restart | the prompt prefix is rebuilt, so provider cache is lost. Batch the toggles. |
-| A profile replaces the whole global set | skills not listed stop loading. The whitelist is the escape hatch, and the reason to keep it small. |
-| Catalog cost is measured per file | if an agent truncates or rewrites descriptions, the real prompt cost differs from the number here. |
-| Usage counts only explicit `skill` tool calls | a skill loaded from the catalog but never invoked leaves no trace, so a zero is "never called", not "never loaded". |
-| Version checks call the GitHub API | needs authenticated `gh`, and is cached six hours. Offline you get `unknown`, not a guess. |
-| Only the DSH MCP store is editable | other agents keep MCP servers in their own formats; skilldeck lists their skill roots but does not rewrite their MCP config. |
-
-### Known limits
-
-- Windows is not exercised. Paths assume a Unix home layout.
-- `usage` reads DSH, Claude Code, and OMP transcripts. Other agents' logs are not parsed.
-- A moved library needs `repair` to relink old paths; links to skills you no longer own are reported, not deleted.
-- Two skills with the same folder name cannot coexist. The library is keyed by name, like the agent roots it writes into.
-
----
-## Architecture & data layout
-
-```
+```text
 ~/.agents/
-├── library/skills/<name>/SKILL.md    # Canonical library (NOT scanned by agents)
-├── skill-profiles/<name>.json        # Hand-editable profile definitions
-╰── skill-state.json                  # Active profile, per-repo map, whitelist, caches (0600)
+├── library/skills/<name>/SKILL.md    canonical library, outside every load path
+├── skill-profiles/<name>.json        hand-editable profiles
+└── skill-state.json                  active profile, whitelist, usage, caches, 0600
 
-~/.dsh/storages/mcp_manager.json      # DSH MCP server enable flags (0600)
+~/.dsh/
+├── skills/                           DSH global root
+├── skill-archive/                    archived library copies
+├── import-backup/                    backups made by import
+└── storages/mcp_manager.json         DSH MCP enable flags, 0600
 
 repo/
-├── apps/
-│   ├── cli/skilldeck/                # Go TUI: Bubble Tea state, rail, tree list, inspector
-│   │   ├── main.go                   # Model, keybindings, engine subprocess bridge
-│   │   ├── ui.go                     # Palette, pills, panel chrome, meters
-│   │   ├── view.go                   # Layout, rail, tree list, inspector, overview
-│   │   ╰── main_test.go              # Model, keybinding, JSON and layout tests
-│   ├── legacy/                       # Old skillmgr prototypes, kept for reference
-│   ╰── omp-plugin/                   # Legacy OMP status-line extension
-├── packages/
-│   ╰── engine/
-│       ├── skill_manager.py          # Single writer for symlinks, profiles, MCP, usage
-│       ├── session.py                # Catalog preview and upstream version checks
-│       ├── agents.py                 # Agent detection from binaries and config dirs
-│       ├── agent_registry.py         # 78 agent definitions
-│       ╰── run-tests.sh              # Runs every engine suite
-├── docs/shots/                       # Rendered screenshots
-├── .moon/workspace.yml               # Moon workspace: apps/* and packages/*
-├── moon.yml                          # Root tasks: build, test, install
-├── Makefile                          # Same tasks, usable without moon
-╰── .goreleaser.yaml                  # Archives with engine/ inside, Homebrew formula
-
-Moon runs each project:
-
-```bash
-moon run :test        # cli:test and engine:test in parallel
-moon run cli:build    # binary at the repo root
-moon run :install     # make install
+├── .agents/skills/                   shared project root
+├── .claude/skills/                   Claude Code project root
+├── .grok/skills/                     Grok project root
+└── ...
 ```
+
+Architecture in this repository:
+
+```text
+apps/
+├── cli/skilldeck/                    Go TUI: model, keys, engine subprocess
+│   ├── main.go
+│   ├── ui.go
+│   ├── view.go
+│   └── main_test.go
+└── desktop/                          Tauri 2 desktop app
+packages/engine/
+├── skill_manager.py                  the only writer
+├── session.py                        catalog preview and upstream checks
+├── agents.py                         agent detection
+├── agent_registry.py                 78 agent definitions
+└── run-tests.sh
 ```
+
+The engine writes state atomically with `0600` permissions. It never deletes a real
+folder it did not create. A symlink is the link, a real folder is the skill.
 
 ---
 
-## Desktop app (Tauri)
+## Desktop app
 
-`apps/desktop` is a Tauri 2 shell with a Vite frontend, built from the Doop
-design: the same tokens, the same three panes, dark and light. It reads and
-writes through the Python engine, so it never touches symlinks itself.
-
-Five views: **Skills** (favorite, inspect, filter), **MCP** (toggle a server,
-see its schema cost), **Agents** (detected agents and the roots they read), **Versions**
-(upstream status per skill) and **Usage** (calls per skill from session transcripts).
-Numbers 1 to 5 switch, r reloads, f stars the selected skill.
+`apps/desktop` is a Tauri 2 shell with a plain TypeScript frontend. The Python
+engine stays the only writer. macOS only for now, unsigned, no installer.
 
 ```bash
-# once, from the repo root
-pnpm install --ignore-scripts   # esbuild ships a platform binary, no postinstall needed
-
-# run the app with hot reload
-pnpm -C apps/desktop tauri dev
-
-# typecheck and build the frontend only
+pnpm install --ignore-scripts
+pnpm -C apps/desktop check && pnpm -C apps/desktop test
 pnpm -C apps/desktop build
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+make desktop-app
 ```
 
-The shell finds the engine the same way the binary does: `SKILLDECK_ENGINE`
-first, then `packages/engine/skill_manager.py` in the repo, then the copy under
-`~/.agents/library`. Bundling is off for now (`bundle.active: false`), so `tauri
-build` produces an unsigned app without an installer.
+Open the `.app` bundle, not the bare binary: macOS takes the Dock icon from the
+bundle. Python 3.10 or newer is required at runtime. Requirements, screens, and
+limits live in [docs/desktop.md](docs/desktop.md).
 
-Design tokens come from the Doop canvas and live in
-`apps/desktop/src/styles/tokens.css`; change them there, not in frame CSS.
+---
 
-## How to develop
+## Development
 
 ```bash
-# 1. Run full verification (Python engine tests + go vet + Go TUI tests)
+# Full verification: Python engine suites, go vet, Go TUI tests
 make test
 
-# 2. Build local binary without installing globally
+# Build a local binary without installing it
 make build
 
-# 3. Preview any TUI view immediately in your terminal
+# Preview a view in the terminal
 ./skilldeck --repo . --print skills --color
 
-# 4. Run tests against a specific Go test case
-GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod go test -v ./apps/cli/skilldeck -run TestWideLayout
+# One test
+GOCACHE=$PWD/.gocache GOPATH=$PWD/.gopath GOFLAGS=-mod=mod \
+  go test -v ./apps/cli/skilldeck -run TestTreeUsesRoundedCorners
+
+# Constraints check
+make check-constraints
 ```
 
-### Security model
+The TUI is Bubble Tea and Lip Gloss. The engine is standard-library Python. The
+desktop frontend is plain TypeScript and UnoCSS. New behavior goes through the
+engine first, then the surfaces call it.
 
-- **Path safety:** Every skill, profile, and MCP name is validated against `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (rejects `..`, `/`, hidden dotfiles, and empty strings) before any filesystem join.
-- **No destructive overwrites:** Real directories in global or project targets are never deleted or replaced.
-- **Atomic private writes:** State and MCP storage files write via `tempfile.mkstemp` in the target directory with `0600` permissions followed by `os.replace`.
-- **No shell interpolation:** Both Go (`exec.Command`) and Python (`subprocess.run`) invoke commands via argument arrays without a shell.
+### Troubleshooting
+
+**A skill is off after I turned it on.** Check the filter. `off` hides links, and
+a broken link is hidden until you ask for it with `f`.
+
+**The TUI shows a skill but attach fails with "not in library".** The entry is a
+project-only folder or a link to a folder outside the library. Adopt it first:
+
+```bash
+python3 "$ENGINE" adopt <name> <repo> --root <root> --scope project
+```
+
+**A profile reapplied old globals.** You used `G` or `--with-global`. The project
+apply is `Enter` or plain `--profile`.
+
+**MCP changes do not show up.** DSH mounts MCP servers at startup. Restart DSH after
+a skilldeck MCP toggle. A toggle made inside DSH's own MCP manager needs no restart.
+
+**The desktop app shows a permission error for `~/.agents/.skill-state.json.tmp`.**
+The app is running under a sandboxed launcher. Start it from your own terminal, or
+give the bundle full disk access.
+
+**A symlink points somewhere unexpected.** Run `skilldeck --audit`. A link is
+removed by detach even when it points outside the library, but a real folder is
+never deleted.
 
 ---
 
-## Branch protection
+## Security model
 
-`main` is locked by a GitHub ruleset named **lock main: PR only, owner bypass**:
-
-| Rule | Setting |
-|---|---|
-| Merge path | pull request only, review threads must be resolved |
-| Required checks | `Test & Vet` and `Secret Scan`, and the branch must be up to date |
-| Deletion | blocked |
-| Force push | blocked |
-| Bypass | repository admin only, which is the owner |
-
-Pull requests may be merged with merge, squash, or rebase. Direct pushes to `main` are rejected for everyone except the repository admin, so automation must open a PR like a person does.
-
-The ruleset replaces the older classic branch protection. One mechanism, one place to look.
-
----
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture rules, coding style, and the PR checklist.
+- **Path safety:** every skill, profile, and MCP name is validated against
+  `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` before any filesystem join. `..`, `/`, hidden
+  dotfiles, and empty names are rejected.
+- **No destructive overwrites:** real directories in global or project targets are
+  never deleted or replaced.
+- **Atomic private writes:** state and MCP storage use a temporary file in the target
+  directory, `0600`, then `os.replace`.
+- **No shell interpolation:** Go and Python use argument arrays, never a shell.
 
 ---
 

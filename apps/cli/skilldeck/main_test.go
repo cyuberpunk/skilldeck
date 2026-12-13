@@ -55,15 +55,22 @@ func TestCursorClamps(t *testing.T) {
 	}
 }
 
-func TestGlobalRequiresConfirm(t *testing.T) {
+func TestSpaceStagesRootToggles(t *testing.T) {
 	m := sample()
+	m.repo = "/Users/x/project/franplus"
+	m.skills[0].Project = []string{".claude/skills"}
+	m.skills[0].Links = map[string]string{}
 	mm, _ := m.Update(key(" "))
-	if mm.(model).confirm != "global:alpha" {
-		t.Fatalf("space should arm confirm, got %q", mm.(model).confirm)
+	got := mm.(model)
+	if got.confirm != "" {
+		t.Fatalf("space must stage, not confirm, got %q", got.confirm)
 	}
-	mm, _ = mm.(model).Update(key("n"))
-	if mm.(model).confirm != "" || mm.(model).msg != "cancelled" {
-		t.Fatalf("n should cancel, msg=%q", mm.(model).msg)
+	if len(got.staged) == 0 {
+		t.Fatalf("space should stage the agent roots")
+	}
+	mm, _ = got.Update(key("D"))
+	if len(mm.(model).staged) != 0 {
+		t.Fatalf("D should discard staged changes")
 	}
 }
 
@@ -76,12 +83,17 @@ func TestMCPToggleArmsConfirm(t *testing.T) {
 	}
 }
 
-func TestProfileEnterArmsConfirm(t *testing.T) {
+func TestProfileEnterAppliesToProjectOnly(t *testing.T) {
 	m := sample()
 	m.v = vProfiles
 	mm, _ := m.Update(key("enter"))
-	if got := mm.(model); got.confirm != "profile:coding" {
-		t.Fatalf("enter on profile should arm confirm, got %q", got.confirm)
+	if got := mm.(model); got.confirm != "profile-project:coding" {
+		t.Fatalf("enter on profile should apply to project only, got %q", got.confirm)
+	}
+	mm, _ = mm.(model).Update(key("n"))
+	mm, _ = mm.(model).Update(key("G"))
+	if got := mm.(model); got.confirm != "profile-global:coding" {
+		t.Fatalf("G should apply with globals, got %q", got.confirm)
 	}
 }
 
@@ -595,22 +607,23 @@ func TestTreeGroupsSkillsByCollection(t *testing.T) {
 	if len(groups) != 3 {
 		t.Fatalf("want 3 collections, got %v", groups)
 	}
-	if groups[0] != "addyosmani/agent-skills" || groups[1] != "rewrite-rs/skills" || groups[2] != "local (hand-written)" {
-		t.Fatalf("groups should sort by name: %v", groups)
+	if groups[0] != "owner:addyosmani/agent-skills" || groups[1] != "owner:rewrite-rs/skills" ||
+		groups[2] != "owner:local (hand-written)" {
+		t.Fatalf("groups should sort by owner with local last: %v", groups)
 	}
-	if children["addyosmani/agent-skills"] != 2 {
-		t.Fatalf("collection should hold both of its skills, got %d", children["addyosmani/agent-skills"])
+	if children["owner:addyosmani/agent-skills"] != 2 {
+		t.Fatalf("collection should hold both of its skills, got %d", children["owner:addyosmani/agent-skills"])
 	}
-	// Every group is followed by its own children only.
+	// Every group is followed by its own children only, with no scope nesting.
 	var order []string
 	for _, r := range rows {
 		if r.isGroup {
-			order = append(order, r.group)
+			order = append(order, strings.TrimPrefix(r.group, "owner:"))
 		} else {
 			order = append(order, "  "+r.skill.Name)
 		}
 	}
-	want := []string{"global", "addyosmani/agent-skills", "  b", "  c", "rewrite-rs/skills", "  a", "off", "local (hand-written)", "  d"}
+	want := []string{"addyosmani/agent-skills", "  b", "  c", "rewrite-rs/skills", "  a", "local (hand-written)", "  d"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("tree order = %v, want %v", order, want)
 	}
@@ -653,6 +666,31 @@ func TestFlatModeHasNoGroups(t *testing.T) {
 	}
 }
 
+func TestFlatListIsAlphabeticalAcrossScopes(t *testing.T) {
+	m := sample()
+	m.group = groupFlat
+	m.skills = []Skill{
+		{Name: "zeta", Scope: "global"},
+		{Name: "alpha", Scope: "project"},
+		{Name: "mike", Scope: "both"},
+	}
+	var names []string
+	for _, r := range m.skillRows() {
+		names = append(names, r.skill.Name)
+	}
+	want := []string{"alpha", "mike", "zeta"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("flat order = %v, want %v", names, want)
+	}
+	m.width, m.height = 126, 40
+	out := m.View()
+	for _, line := range []string{"global and project", "only in project", "link to library", "duplicate copies"} {
+		if !strings.Contains(out, line) {
+			t.Fatalf("flat legend is missing %q", line)
+		}
+	}
+}
+
 func TestTabStripHiddenWhenRailShows(t *testing.T) {
 	m := sample()
 	m.width, m.height = 126, 40
@@ -690,6 +728,25 @@ func TestTreeUsesRoundedCorners(t *testing.T) {
 	}
 	if strings.Contains(out, "\u2514\u2500") {
 		t.Fatalf("square corner must not appear in the tree")
+	}
+}
+
+func TestTreePanelRendersOnGroupRow(t *testing.T) {
+	m := sample()
+	m.width, m.height = 140, 50
+	m.repo = "/Users/x/project/franplus"
+	m.group = groupScope
+	m.treePanel = true
+	m.skills = []Skill{
+		{Name: "alpha", Scope: "project", Project: []string{".claude/skills"}, Links: map[string]string{".claude/skills": "dir"}},
+		{Name: "beta", Scope: "off"},
+	}
+	out := m.View()
+	if strings.Contains(out, "A group is selected") {
+		t.Fatalf("tree panel must render even when the cursor rests on a group header:\n%s", out)
+	}
+	if !strings.Contains(out, ".claude/skills") || !strings.Contains(out, "source folder") {
+		t.Fatalf("tree panel should show the project root and legend:\n%s", out)
 	}
 }
 
@@ -767,13 +824,13 @@ func TestRowsCarryIconOnlyWhenItMeansSomething(t *testing.T) {
 	out := m.View()
 	for _, line := range strings.Split(out, "\n") {
 		if strings.Contains(line, "plain") && strings.Contains(line, "\u251c\u2500") {
-			if strings.Contains(line, "\u25cf") {
-				t.Fatalf("a plain global row needs no icon: %q", line)
+			if !strings.Contains(line, "\u25cf") {
+				t.Fatalf("a global row carries the scope pin: %q", line)
 			}
 		}
 		if strings.Contains(line, "linked") {
-			if !strings.Contains(line, "\u21aa") {
-				t.Fatalf("a symlinked row needs the chain: %q", line)
+			if !strings.Contains(line, "\u25cf") {
+				t.Fatalf("a global row carries the scope pin, even when linked: %q", line)
 			}
 		}
 		if strings.Contains(line, "shared") {
@@ -874,11 +931,16 @@ func TestOverviewSwitchesMode(t *testing.T) {
 	}
 	mm, _ := m.Update(key("o"))
 	m = mm.(model)
-	if m.overview != overviewConnect {
-		t.Fatalf("o should switch to connect")
+	if m.overview != overviewTree {
+		t.Fatalf("o should switch to tree")
 	}
-	if !strings.Contains(m.msg, "connect") {
+	if !strings.Contains(m.msg, "tree") {
 		t.Fatalf("switch should be reported, got %q", m.msg)
+	}
+	mm, _ = m.Update(key("o"))
+	m = mm.(model)
+	if m.overview != overviewConnect {
+		t.Fatalf("second o should reach connect")
 	}
 	mm, _ = m.Update(key("o"))
 	if mm.(model).overview != overviewBudget {
@@ -1117,11 +1179,11 @@ func TestProjectHeaderIsAPath(t *testing.T) {
 			t.Fatalf("generic heading in the project header: %q", line)
 		}
 	}
-	if !strings.Contains(out, "/project/franplus/") {
-		t.Fatalf("project path missing:\n%s", out)
+	if !strings.Contains(out, "franplus/{agents, claude}/skills") {
+		t.Fatalf("project path with agent folders missing:\n%s", out)
 	}
-	if !strings.Contains(out, "agents") || !strings.Contains(out, "claude") {
-		t.Fatalf("agent folders missing from the header:\n%s", out)
+	if strings.Contains(out, ".agents/skills, .claude/skills") {
+		t.Fatalf("header should name agent folders, not full root paths:\n%s", out)
 	}
 }
 
@@ -1140,20 +1202,27 @@ func TestProjectRowsDropScopeLogo(t *testing.T) {
 	}
 }
 
-func TestInspectorListsFoldersWithKind(t *testing.T) {
+func TestInspectorShowsActiveInAndStoredIn(t *testing.T) {
 	m := sample()
 	m.group = groupFlat
+	m.repo = "/Users/x/project/franplus"
 	m.skills = []Skill{
 		{Name: "docs", Scope: "project", Project: []string{".claude/skills", ".grok/skills"},
 			Links: map[string]string{".claude/skills": "link", ".grok/skills": "dir"}},
 	}
 	m.cursor = 0
 	body := m.inspector(60, 12)
-	if !strings.Contains(body, "2 agents") {
-		t.Fatalf("count missing:\n%s", body)
+	if !strings.Contains(body, "active in · 2 of 2") {
+		t.Fatalf("active-in header missing:\n%s", body)
 	}
-	if !strings.Contains(body, "link project") || !strings.Contains(body, "dir project") {
-		t.Fatalf("per-folder kind missing:\n%s", body)
+	if !strings.Contains(body, "stored in") {
+		t.Fatalf("stored-in line missing:\n%s", body)
+	}
+	if strings.Contains(body, "link project") || strings.Contains(body, "dir project") {
+		t.Fatalf("agent rows should not carry dir or link tags:\n%s", body)
+	}
+	if !strings.Contains(body, "+ Add another agent") {
+		t.Fatalf("add agent control missing:\n%s", body)
 	}
 }
 
@@ -1174,17 +1243,16 @@ func TestCollectionNestsScopes(t *testing.T) {
 			seq = append(seq, "S:"+r.skill.Name)
 		}
 	}
-	want := "H:global,H:aws/skills,S:b,H:project,H:aws/skills,S:a,H:off,H:aws/skills,S:c"
+	want := "H:owner:aws/skills,S:a,S:b,S:c"
 	if strings.Join(seq, ",") != want {
 		t.Fatalf("tree = %v", seq)
 	}
-	// Each scope holds one collection here, so level three hangs straight under
-	// it with the connector after the spaces.
+	// Collection is top level only: one owner header, its skills alphabetically.
 	for _, r := range rows {
 		if r.isGroup {
 			continue
 		}
-		if !strings.HasPrefix(r.indent, "   ") || !strings.HasSuffix(r.indent, "─ ") {
+		if !strings.HasSuffix(r.indent, "─ ") {
 			t.Fatalf("skill indent = %q", r.indent)
 		}
 	}

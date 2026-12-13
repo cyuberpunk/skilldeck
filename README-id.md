@@ -313,6 +313,24 @@ memanggil `scan_skills`, `attach_skill`, `detach_skill`, `set_favorite`, dan
 `check_versions`. Semua lewat engine yang sama dengan TUI, jadi tidak ada dua
 sumber kebenaran. Tidak ada tool yang menghapus skill.
 
+## Aplikasi desktop
+
+`apps/desktop` adalah shell Tauri 2 dengan frontend TypeScript biasa, dan engine
+Python tetap satu-satunya penulis. Untuk sekarang hanya macOS, belum
+ditandatangani, dan belum ada installer.
+
+```bash
+pnpm install --ignore-scripts
+pnpm -C apps/desktop check && pnpm -C apps/desktop test
+pnpm -C apps/desktop build
+make desktop-app   # lalu buka .app yang dicetak
+```
+
+Buka `apps/desktop/src-tauri/target/debug/bundle/macos/skilldeck.app`, bukan
+binary mentahnya: macOS mengambil ikon Dock dari bundle. Butuh Python 3.10 atau
+lebih baru saat dijalankan. Syarat, layar, aset, dan batasannya ada di
+[docs/desktop.md](docs/desktop.md).
+
 ## Tradeoff yang perlu kamu tahu
 
 Setiap pilihan desain punya biaya. Ini yang akan kamu rasakan:

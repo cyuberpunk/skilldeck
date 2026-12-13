@@ -56,7 +56,7 @@ Di TUI, `!` pada baris skill atau MCP menambah atau menghapus. Baris bertanda `a
 - Binary baru `skilldeck`; `skillmgr` lama (untuk OMP) tidak ditimpa.
 - Skill dari katalog agen lain disalin ke library, bukan di-symlink, supaya menghapus katalog asal tidak memutus library.
 - Toggle MCP menulis `~/.dsh/storages/mcp_manager.json`; berlaku setelah restart DSH. Route HTTP `/api/mcp-manager` menolak tanpa auth, jadi tidak dipakai.
-- Biaya token MCP diukur dari system message transkrip terbaru (`mcp measure`), bukan ditebak.
+- Biaya token MCP diukur dari system message di seluruh riwayat transkrip (`mcp measure`), bukan ditebak. Server yang sudah dimatikan tetap menyimpan biayanya.
 - Usage hanya menghitung skill yang dipanggil lewat tool `skill`; skill yang dimuat otomatis dari katalog tidak meninggalkan jejak.
 
 ## Status

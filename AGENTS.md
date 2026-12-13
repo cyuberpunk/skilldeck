@@ -14,7 +14,7 @@ Engine Python `~/.agents/library/skills/skill-manager-engine/skill_manager.py` a
 
 ## Aturan kerja
 
-- Baca `PLAN.md` sebelum mengubah apa pun.
+- Baca `PLAN.md` dan `CONSTRAINTS.md` sebelum mengubah apa pun. Jangan melemahkan `CONSTRAINTS.md` untuk meloloskan perubahan.
 - Jangan mengubah profil DSH, sesi, atau kredensial tanpa izin eksplisit.
 - Jangan menghapus data sesi, paket, atau config. Folder asli di target skill tidak boleh ditimpa; engine harus melaporkan `skip real dir`.
 - Jangan menaruh library di load path mana pun. `~/.agents/skills` adalah root global DSH dan harus tetap tipis.
