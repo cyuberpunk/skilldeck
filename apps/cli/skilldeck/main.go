@@ -186,11 +186,26 @@ type model struct {
 	typing bool
 	filter string
 
+	// Link changes are staged like the Desktop inspector: nothing is written
+	// until Sync. rootFocus walks the agent roots of the selected skill.
+	staged     []pendingChange
+	rootFocus  bool
+	treePanel  bool
+	rootCursor int
+
 	activeProfile string
 	confirm       string
 	msg           string
 	err           error
 	width, height int
+}
+
+// pendingChange is one agent-root link the reader has staged but not synced.
+type pendingChange struct {
+	Name  string
+	Root  string
+	Scope string // "project" or "global"
+	Link  bool   // desired state: true links, false unlinks
 }
 
 // openPath opens a directory in the OS file manager. Tests replace it.
@@ -484,11 +499,15 @@ type overviewMode int
 
 const (
 	overviewBudget  overviewMode = iota // prompt cost and activity
+	overviewTree                        // skill tree, 1:1 with the visible list
 	overviewConnect                     // MCP servers plus this repo's skills
 )
 
 func (o overviewMode) String() string {
-	if o == overviewConnect {
+	switch o {
+	case overviewTree:
+		return "tree"
+	case overviewConnect:
 		return "connect"
 	}
 	return "budget"
@@ -507,14 +526,13 @@ type treeRow struct {
 
 // skillRows builds the grouped list.
 //
-// flat       one row per skill
-// scope      a scope header, then its skills
-// collection a scope header, then a collection header, then its skills (three
-//
-//	levels), so the repository view keeps its scope sections
+// flat       one row per skill, alphabetical
+// scope      a scope header, then its skills; both folds into project
+// collection one header per source owner, no nested scope sections
 func (m model) skillRows() []treeRow {
 	rows := m.visible()
 	if m.group == groupFlat {
+		sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 		out := make([]treeRow, 0, len(rows))
 		for _, s := range rows {
 			out = append(out, treeRow{skill: s, kind: 2})
@@ -522,16 +540,14 @@ func (m model) skillRows() []treeRow {
 		return out
 	}
 
+	if m.group == groupCollection {
+		return m.collectionRows(rows)
+	}
+
 	byScope := map[string][]Skill{}
 	var scopes []string
 	for _, s := range rows {
-		g := s.Scope
-		if g == "" {
-			g = "off"
-		}
-		if g == "both" && m.repo != "" {
-			g = "project"
-		}
+		g := scopeKey(m, s.Scope)
 		if _, seen := byScope[g]; !seen {
 			scopes = append(scopes, g)
 		}
@@ -547,47 +563,53 @@ func (m model) skillRows() []treeRow {
 	out := make([]treeRow, 0, len(rows)+len(scopes))
 	for _, scope := range scopes {
 		kids := byScope[scope]
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
 		out = append(out, treeRow{kind: 0, isGroup: true, group: scope, count: len(kids), collapsed: m.collapsed[scope]})
 		if m.collapsed[scope] {
 			continue
 		}
-		if m.group != groupCollection {
-			sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
-			for i, s := range kids {
-				out = append(out, treeRow{kind: 2, indent: subConn(i == len(kids)-1), skill: s, group: scope})
-			}
+		for i, s := range kids {
+			out = append(out, treeRow{kind: 2, indent: subConn(i == len(kids)-1), skill: s, group: scope})
+		}
+	}
+	return out
+}
+
+// collectionRows groups by the source the skill came from, with the original
+// capitalization kept. local (hand-written) sorts last, like the Desktop list.
+func (m model) collectionRows(rows []Skill) []treeRow {
+	byOwner := map[string][]Skill{}
+	var owners []string
+	for _, s := range rows {
+		owner := s.Owner
+		if owner == "" {
+			owner = "local (hand-written)"
+		}
+		if _, seen := byOwner[owner]; !seen {
+			owners = append(owners, owner)
+		}
+		byOwner[owner] = append(byOwner[owner], s)
+	}
+	sort.Slice(owners, func(i, j int) bool {
+		ai := owners[i] == "local (hand-written)"
+		bi := owners[j] == "local (hand-written)"
+		if ai != bi {
+			return !ai
+		}
+		return owners[i] < owners[j]
+	})
+
+	out := make([]treeRow, 0, len(rows)+len(owners))
+	for _, owner := range owners {
+		kids := byOwner[owner]
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+		key := "owner:" + owner
+		out = append(out, treeRow{kind: 1, isGroup: true, group: key, count: len(kids), collapsed: m.collapsed[key]})
+		if m.collapsed[key] {
 			continue
 		}
-
-		// collection: one level deeper, grouped by the repo the skill came from
-		byOwner := map[string][]Skill{}
-		var owners []string
-		for _, s := range kids {
-			owner := s.Owner
-			if owner == "" {
-				owner = "unknown"
-			}
-			if _, seen := byOwner[owner]; !seen {
-				owners = append(owners, owner)
-			}
-			byOwner[owner] = append(byOwner[owner], s)
-		}
-		sort.Strings(owners)
-		for oi, owner := range owners {
-			sub := byOwner[owner]
-			sort.Slice(sub, func(i, j int) bool { return sub[i].Name < sub[j].Name })
-			ownerLast := oi == len(owners)-1
-			out = append(out, treeRow{
-				kind:    1,
-				isGroup: true,
-				group:   owner,
-				count:   len(sub),
-				indent:  subConn(ownerLast),
-			})
-			base := branch(ownerLast)
-			for i, s := range sub {
-				out = append(out, treeRow{kind: 2, indent: base + subConn(i == len(sub)-1), skill: s, group: owner})
-			}
+		for i, s := range kids {
+			out = append(out, treeRow{kind: 2, indent: subConn(i == len(kids)-1), skill: s, group: key})
 		}
 	}
 	return out
@@ -656,6 +678,168 @@ func storageKind(s Skill) string {
 	return kind
 }
 
+// kindOf is the same vocabulary the Desktop list and tree use. A real project
+// folder next to a global entry is duplicate data, not a second scope.
+func kindOf(s Skill) string {
+	projectDir, projectLink, hasGlobal := false, false, false
+	for _, root := range s.Project {
+		switch s.Links[root] {
+		case "dir":
+			projectDir = true
+		case "link":
+			projectLink = true
+		}
+	}
+	for range s.Global {
+		hasGlobal = true
+		break
+	}
+	if projectDir && hasGlobal {
+		return "dupe"
+	}
+	if projectDir {
+		return "source"
+	}
+	if projectLink && hasGlobal {
+		return "both"
+	}
+	if projectLink {
+		return "link"
+	}
+	switch s.Scope {
+	case "broken":
+		return "broken"
+	case "pool":
+		return "pool"
+	case "archived":
+		return "archived"
+	case "orphan":
+		return "orphan"
+	case "off":
+		return "off"
+	}
+	if len(s.Global) > 0 {
+		return "global"
+	}
+	return "none"
+}
+
+// panelScope is the agent-root family the inspector toggles. Inside a repo the
+// project roots are the useful ones; elsewhere the global roots are.
+func (m model) panelScope() string {
+	if m.repo == "" || m.scope == "global" {
+		return "global"
+	}
+	return "project"
+}
+
+// knownRoots lists every root for one scope, from installed agents and from the
+// links the scan found. Sorted by the short name people use.
+func (m model) knownRoots(scope string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(root string) {
+		if root == "" || seen[root] {
+			return
+		}
+		seen[root] = true
+		out = append(out, root)
+	}
+	if scope == "global" {
+		for _, a := range m.agents.Agents {
+			add(a.GlobalPath)
+		}
+	}
+	for _, s := range m.skills {
+		if scope == "global" {
+			for _, root := range s.Global {
+				add(root)
+			}
+		} else {
+			for _, root := range s.Project {
+				add(root)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return rootTag(out[i]) < rootTag(out[j]) })
+	return out
+}
+
+func (m model) pendingFor(name, root string) (pendingChange, bool) {
+	for _, c := range m.staged {
+		if c.Name == name && c.Root == root {
+			return c, true
+		}
+	}
+	return pendingChange{}, false
+}
+
+// linkedNow applies the staged change over what the scan reported, so the
+// checkbox shows the state Sync would produce rather than the stale disk state.
+func (m model) linkedNow(s Skill, root string) bool {
+	if c, ok := m.pendingFor(s.Name, root); ok {
+		return c.Link
+	}
+	return s.Links[root] != ""
+}
+
+// stageLink records the desired state and drops the entry when it matches disk.
+func (m *model) stageLink(name, root, scope string, link bool, actual bool) {
+	kept := m.staged[:0]
+	for _, c := range m.staged {
+		if c.Name == name && c.Root == root {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	m.staged = kept
+	if link != actual {
+		m.staged = append(m.staged, pendingChange{Name: name, Root: root, Scope: scope, Link: link})
+	}
+}
+
+func (m *model) discardStaged() {
+	m.staged = nil
+	m.msg = "discarded staged changes"
+}
+
+// syncStaged is the only writer path for link changes: each staged root is sent
+// to the engine, and a failed entry stays staged for a retry.
+func (m *model) syncStaged() {
+	if len(m.staged) == 0 {
+		m.msg = "nothing staged"
+		return
+	}
+	total := len(m.staged)
+	var failed []pendingChange
+	var last string
+	for _, c := range m.staged {
+		args := []string{"detach", c.Name, m.repo, "--root", c.Root, "--scope", c.Scope}
+		if c.Link {
+			args = []string{"attach", c.Name, m.repo, "--root", c.Root, "--scope", c.Scope}
+		}
+		if c.Scope == "global" {
+			args[2] = "."
+		}
+		out, err := run(m.engine, args...)
+		if err != nil {
+			failed = append(failed, c)
+			last = firstLine(out)
+			continue
+		}
+		last = firstLine(out)
+	}
+	m.staged = failed
+	m.err = nil
+	m.reloadAll()
+	if len(failed) > 0 {
+		m.err = fmt.Errorf("%d change%s failed: %s", len(failed), plural(len(failed)), last)
+		return
+	}
+	done := total - len(failed)
+	m.msg = fmt.Sprintf("synced %d change%s", done, plural(done))
+}
+
 // rootTag shortens a skill root to the name a person would use: .claude/skills
 // becomes .claude, .config/devin/skills becomes .devin.
 func rootTag(root string) string {
@@ -720,6 +904,64 @@ func (m model) projectRoots() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return rootTag(out[i]) < rootTag(out[j]) })
 	return out
+}
+
+// projectRootsRaw is every project folder on disk, including folders whose
+// skills are all off and agent roots with no skills yet.
+func (m model) projectRootsRaw() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(root string) {
+		if root == "" || seen[root] {
+			return
+		}
+		seen[root] = true
+		out = append(out, root)
+	}
+	for _, s := range m.skills {
+		for _, r := range s.Project {
+			add(r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return rootTag(out[i]) < rootTag(out[j]) })
+	return out
+}
+
+// projectPathLabel names the real folder set, the same string the Desktop
+// page shows: ~/repo/{.agents, .claude}/skills.
+func (m model) projectPathLabel() string {
+	repo := m.repo
+	if repo == "" {
+		repo = "this repo"
+	} else if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(repo, home+"/") {
+		repo = "~/" + strings.TrimPrefix(repo, home+"/")
+	}
+	names := make([]string, 0, 4)
+	for _, root := range m.projectRootsRaw() {
+		names = append(names, strings.TrimPrefix(rootTag(root), "."))
+	}
+	if len(names) == 0 {
+		return repo + "/{agents}/skills"
+	}
+	return repo + "/{" + strings.Join(names, ", ") + "}/skills"
+}
+
+// rootScope says whether a root lives in the library or in this repository.
+func (m model) rootScope(root string) string {
+	for _, r := range m.projectRootsRaw() {
+		if r == root {
+			return "project"
+		}
+	}
+	return "global"
+}
+
+// shortPath folds the home directory into ~ for a panel that is one column wide.
+func shortPath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(path, home+"/") {
+		return "~/" + strings.TrimPrefix(path, home+"/")
+	}
+	return path
 }
 
 // hasTag reports whether a skill carries a personal tag.
@@ -894,6 +1136,7 @@ func (m *model) switchView(target view) {
 	m.v = target
 	m.cursor = 0
 	m.offset = 0
+	m.rootFocus = false
 	if target == vUsage && len(m.usage.Counts) == 0 {
 		m.loadUsage()
 	}
@@ -913,6 +1156,10 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.switchView(vHelp)
 		return m, nil
 	case "esc":
+		if m.rootFocus {
+			m.rootFocus = false
+			return m, nil
+		}
 		m.focus = fMain
 		m.filter = ""
 		m.agent = ""
@@ -960,8 +1207,42 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			// The Agents panel uses o to open the config directory.
 			break
 		}
-		m.overview = (m.overview + 1) % 2
+		m.overview = (m.overview + 1) % 3
 		m.msg = "overview: " + m.overview.String()
+		return m, nil
+	case "i":
+		if m.v != vSkills {
+			break
+		}
+		if _, ok := m.cursorSkill(); !ok {
+			m.msg = "select a skill first"
+			return m, nil
+		}
+		m.rootFocus = true
+		m.rootCursor = 0
+		return m, nil
+	case "T":
+		if m.v != vSkills {
+			break
+		}
+		m.treePanel = !m.treePanel
+		if m.treePanel {
+			m.msg = "panel: skill tree"
+		} else {
+			m.msg = "panel: inspector"
+		}
+		return m, nil
+	case "S":
+		if m.v != vSkills {
+			break
+		}
+		m.syncStaged()
+		return m, nil
+	case "D":
+		if m.v != vSkills {
+			break
+		}
+		m.discardStaged()
 		return m, nil
 	case "]":
 		m.railW = min(max(m.widthOfRail()+2, 24), 46)
@@ -1001,6 +1282,10 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			m.focus = fMain
 		}
 		return m, nil
+	}
+
+	if m.v == vSkills && m.rootFocus {
+		return m.handleRootKey(key)
 	}
 
 	switch key {
@@ -1103,9 +1388,31 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		name, whitelisted := skill.Name, skill.Whitelisted
+		roots := m.knownRoots(m.panelScope())
+		setAll := func(link bool) {
+			if len(roots) == 0 {
+				m.msg = "no agent roots in this scope"
+				return
+			}
+			for _, root := range roots {
+				m.stageLink(name, root, m.panelScope(), link, skill.Links[root] != "")
+			}
+			m.msg = fmt.Sprintf("%s staged for %d agent root%s", map[bool]string{true: "on", false: "off"}[link], len(roots), plural(len(roots)))
+		}
 		switch key {
 		case " ":
-			m.confirm = "global:" + name
+			anyOn := false
+			for _, root := range roots {
+				if m.linkedNow(skill, root) {
+					anyOn = true
+					break
+				}
+			}
+			setAll(!anyOn)
+		case "a":
+			setAll(true)
+		case "d":
+			setAll(false)
 		case "!":
 			if whitelisted {
 				m.apply("unwhite-skill:" + name)
@@ -1114,14 +1421,27 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			}
 		case "*":
 			m.apply("favorite:" + name)
-		case "a":
-			m.apply("attach:" + name)
-		case "d":
-			m.confirm = "detach:" + name
+		case "x":
+			m.confirm = "archive:" + name
+		case "R":
+			if kindOf(skill) != "dupe" {
+				m.msg = "not duplicate data"
+				return m, nil
+			}
+			if len(skill.Global) == 0 {
+				m.msg = "no global copy to keep"
+				return m, nil
+			}
+			m.confirm = "cleanup:" + name + "|" + skill.Global[0]
 		}
 	case vProfiles:
-		if key == "enter" && m.cursor < len(m.profiles) {
-			m.confirm = "profile:" + m.profiles[m.cursor].Name
+		if m.cursor < len(m.profiles) {
+			switch key {
+			case "enter":
+				m.confirm = "profile-project:" + m.profiles[m.cursor].Name
+			case "G":
+				m.confirm = "profile-global:" + m.profiles[m.cursor].Name
+			}
 		}
 	case vMCP:
 		if m.cursor >= len(m.mcp) {
@@ -1138,6 +1458,45 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 				m.apply("white-mcp:" + server)
 			}
 		}
+	}
+	return m, nil
+}
+
+// handleRootKey walks the agent roots of the selected skill and stages one
+// toggle per root. It is the TUI equivalent of the Desktop active-in switches.
+func (m model) handleRootKey(key string) (tea.Model, tea.Cmd) {
+	s, ok := m.cursorSkill()
+	if !ok {
+		m.rootFocus = false
+		return m, nil
+	}
+	roots := m.knownRoots(m.panelScope())
+	if len(roots) == 0 {
+		m.rootFocus = false
+		m.msg = "no agent roots in this scope"
+		return m, nil
+	}
+	m.rootCursor = min(max(m.rootCursor, 0), len(roots)-1)
+	switch key {
+	case "j", "down":
+		m.rootCursor = min(m.rootCursor+1, len(roots)-1)
+	case "k", "up":
+		m.rootCursor = max(m.rootCursor-1, 0)
+	case "g":
+		m.rootCursor = 0
+	case "G":
+		m.rootCursor = len(roots) - 1
+	case " ":
+		root := roots[m.rootCursor]
+		actual := s.Links[root] != ""
+		m.stageLink(s.Name, root, m.panelScope(), !m.linkedNow(s, root), actual)
+	case "enter", "i", "esc":
+		m.rootFocus = false
+	case "S":
+		m.rootFocus = false
+		m.syncStaged()
+	case "D":
+		m.discardStaged()
 	}
 	return m, nil
 }
@@ -1196,9 +1555,21 @@ func (m *model) apply(action string) {
 		out, err = run(m.engine, "attach", arg, m.repo)
 	case "detach":
 		out, err = run(m.engine, "detach", arg, m.repo)
-	case "profile":
+	case "profile-project":
+		out, err = run(m.engine, "profile", arg, "--repo", m.repo, "--no-global")
+		m.activeProfile = arg
+	case "profile-global":
 		out, err = run(m.engine, "profile", arg, "--repo", m.repo)
 		m.activeProfile = arg
+	case "archive":
+		args := []string{"archive", arg}
+		if m.repo != "" {
+			args = append(args, "--repo", m.repo)
+		}
+		out, err = run(m.engine, args...)
+	case "cleanup":
+		name, keep, _ := strings.Cut(arg, "|")
+		out, err = run(m.engine, "cleanup", name, m.repo, "--keep", keep)
 	case "mcp":
 		state := "on"
 		for _, r := range m.mcp {
@@ -1223,6 +1594,94 @@ func (m *model) apply(action string) {
 	m.err = nil
 	m.msg = firstLine(out)
 	m.reloadAll()
+}
+
+// cliAction runs the same repairs the TUI keys run, for agents and scripts.
+func (m model) cliAction(action, name string) (string, error) {
+	switch action {
+	case "audit":
+		return run(m.engine, "audit")
+	case "repair":
+		var done []string
+		for _, args := range [][]string{
+			{"relink", "--repo", m.repo},
+			{"import", "--repo", m.repo, "--project-only"},
+			{"prune-links", "--repo", m.repo},
+		} {
+			out, err := run(m.engine, args...)
+			if err != nil {
+				return out, err
+			}
+			done = append(done, firstLine(out))
+		}
+		return strings.Join(done, "\n"), nil
+	}
+	var s *Skill
+	for i := range m.skills {
+		if m.skills[i].Name == name {
+			s = &m.skills[i]
+			break
+		}
+	}
+	if s == nil {
+		return "", fmt.Errorf("skill %q not found in the scan", name)
+	}
+	switch action {
+	case "resolve":
+		if len(s.Global) == 0 {
+			return "", fmt.Errorf("%s has no global root to keep; use adopt first", name)
+		}
+		return run(m.engine, "cleanup", name, m.repo, "--keep", s.Global[0])
+	case "off":
+		var done []string
+		for _, root := range s.Project {
+			if s.Links[root] == "dir" {
+				continue
+			}
+			out, err := run(m.engine, "detach", name, m.repo, "--root", root, "--scope", "project")
+			if err != nil {
+				return out, err
+			}
+			done = append(done, firstLine(out))
+		}
+		for _, root := range s.Global {
+			out, err := run(m.engine, "detach", name, ".", "--root", root, "--scope", "global")
+			if err != nil {
+				return out, err
+			}
+			done = append(done, firstLine(out))
+		}
+		if len(s.Global) > 0 {
+			out, err := run(m.engine, "global", name, "off")
+			if err != nil {
+				return out, err
+			}
+			done = append(done, firstLine(out))
+		}
+		if len(done) == 0 {
+			return fmt.Sprintf("%s is already off", name), nil
+		}
+		return strings.Join(done, "\n"), nil
+	case "on":
+		var done []string
+		out, err := run(m.engine, "global", name, "on")
+		if err != nil {
+			return out, err
+		}
+		done = append(done, firstLine(out))
+		for _, root := range s.Project {
+			if s.Links[root] == "dir" {
+				continue
+			}
+			out, err := run(m.engine, "attach", name, m.repo, "--root", root, "--scope", "project")
+			if err != nil {
+				return out, err
+			}
+			done = append(done, firstLine(out))
+		}
+		return strings.Join(done, "\n"), nil
+	}
+	return "", fmt.Errorf("unknown action %q", action)
 }
 
 func firstLine(s string) string {
@@ -1337,6 +1796,10 @@ func main() {
 	engine := resolveEngine()
 	repo := "."
 	profile := ""
+	profileScope := "project"
+	panelFlag := "inspector"
+	action := ""
+	actionName := ""
 	scopeFlag := ""
 	groupFlag := groupScope
 	overviewFlag := overviewBudget
@@ -1361,6 +1824,13 @@ func main() {
 				profile = args[i+1]
 				i++
 			}
+		case "--profile-scope":
+			if i+1 < len(args) {
+				profileScope = args[i+1]
+				i++
+			}
+		case "--with-global":
+			profileScope = "global"
 		case "--print":
 			if i+1 < len(args) {
 				printView = args[i+1]
@@ -1401,9 +1871,12 @@ func main() {
 			groupFlag = groupFlat
 		case "--overview":
 			if i+1 < len(args) {
-				if args[i+1] == "connect" {
+				switch args[i+1] {
+				case "tree":
+					overviewFlag = overviewTree
+				case "connect":
 					overviewFlag = overviewConnect
-				} else {
+				default:
 					overviewFlag = overviewBudget
 				}
 				i++
@@ -1429,6 +1902,33 @@ func main() {
 				}
 				i++
 			}
+		case "--panel":
+			if i+1 < len(args) {
+				panelFlag = args[i+1]
+				i++
+			}
+		case "--resolve-duplicate":
+			if i+1 < len(args) {
+				action = "resolve"
+				actionName = args[i+1]
+				i++
+			}
+		case "--turn-off":
+			if i+1 < len(args) {
+				action = "off"
+				actionName = args[i+1]
+				i++
+			}
+		case "--turn-on":
+			if i+1 < len(args) {
+				action = "on"
+				actionName = args[i+1]
+				i++
+			}
+		case "--repair-project":
+			action = "repair"
+		case "--audit":
+			action = "audit"
 		case "-v", "--version":
 			fmt.Printf("skilldeck %s (%s, %s)\n", version, commit, date)
 			return
@@ -1442,7 +1942,11 @@ func main() {
 	}
 
 	if profile != "" {
-		out, err := run(engine, "profile", profile, "--repo", repo)
+		args := []string{"profile", profile, "--repo", repo}
+		if profileScope != "global" {
+			args = append(args, "--no-global")
+		}
+		out, err := run(engine, args...)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -1473,6 +1977,18 @@ func main() {
 	m.agent = agentFlag
 	m.favorite = favoriteFlag
 	m.tagFilter = tagFlag
+	m.treePanel = panelFlag == "tree"
+	if action != "" {
+		out, err := m.cliAction(action, actionName)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(out)
+		if printView == "" && !jsonOut {
+			return
+		}
+	}
 	if printView != "" || jsonOut {
 		m.v = parseView(printView)
 		switch m.v {

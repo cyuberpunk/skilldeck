@@ -154,6 +154,7 @@ export type State = {
   usage: UsageData | null;
   profiles: Profile[];
   activeProfile: string;
+  protectedSkills: string[];
   repos: Repo[];
   scope: Scope;
   scopeOpen: boolean;
@@ -177,6 +178,7 @@ export const state: State = {
   usage: null,
   profiles: [],
   activeProfile: "",
+  protectedSkills: [],
   repos: [],
   scope: localStorage.getItem("skilldeck-scope") ?? "global",
   scopeOpen: false,
@@ -189,7 +191,33 @@ export const root = document.getElementById("app")!;
 export const scopeRank: Record<string, number> = { both: 0, global: 1, project: 2, off: 3, pool: 4, orphan: 5, archived: 6, broken: 7 };
 export const scopeMark: Record<string, string> = { both: "◉", global: "●", project: "○", off: "·", pool: "◇", broken: "✕" };
 
+// Tauri installs the IPC bridge before the app module in a normal launch, but a
+// cold webview can run the first engine call a tick earlier. Wait for it so the
+// repos and profiles load do not fail with a missing __TAURI_INTERNALS__.
+let bridge: Promise<void> | null = null;
+
+function hasBridge(): boolean {
+  return typeof window !== "undefined" && Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
+}
+
+function waitForBridge(): Promise<void> {
+  if (hasBridge()) return Promise.resolve();
+  bridge ??= new Promise((resolve) => {
+    const started = Date.now();
+    const tick = (): void => {
+      if (hasBridge() || Date.now() - started > 2000) {
+        resolve();
+      } else {
+        setTimeout(tick, 20);
+      }
+    };
+    tick();
+  });
+  return bridge;
+}
+
 export async function engine(args: string[]): Promise<string> {
+  await waitForBridge();
   return invoke<string>("engine", { args });
 }
 
@@ -261,8 +289,20 @@ export type ProfileApply = {
   warning: string | null;
 };
 
-export async function applyProfile(name: string): Promise<ProfileApply> {
-  return JSON.parse(await engine(["profile", "apply", name, "--json"])) as ProfileApply;
+export async function applyProfile(name: string, includeGlobal = false): Promise<ProfileApply> {
+  const args = ["profile", "apply", name, "--json"];
+  if (!includeGlobal) args.push("--no-global");
+  return JSON.parse(await engine(args)) as ProfileApply;
+}
+
+export function applyImpact(name: string): string {
+  const profile = state.profiles.find((item) => item.name === name);
+  if (!profile) return "profile not found";
+  const current = new Set(state.skills.filter((skill) => skill.scope === "global").map((skill) => skill.name));
+  const keep = new Set([...profile.global, ...state.protectedSkills]);
+  const on = profile.global.filter((skill) => !current.has(skill)).length;
+  const off = [...current].filter((skill) => !keep.has(skill)).length;
+  return `global apply: turns on ${on}, turns off ${off}`;
 }
 
 export async function duplicateProfile(name: string, newName: string): Promise<void> {
@@ -358,12 +398,22 @@ export type AddResult = {
   cloned: boolean;
 };
 
-export async function importItems(dryRun: boolean, repo = ".", only?: string[]): Promise<ImportItem[]> {
+export async function importItems(dryRun: boolean, repo = ".", only?: string[], projectOnly = false): Promise<ImportItem[]> {
   const args = ["import", "--repo", repo];
+  if (projectOnly) args.push("--project-only");
   if (dryRun) args.push("--dry-run");
   for (const name of only ?? []) args.push("--only", name);
   args.push("--json");
   return JSON.parse(await engine(args)) as ImportItem[];
+}
+
+export type RelinkItem = { root: string; name: string; reason?: string; from?: string; to?: string };
+export type RelinkResult = { root: string | null; relinked: RelinkItem[]; skipped: RelinkItem[]; dryRun: boolean; count: number };
+
+export async function relinkProject(repo = ".", dryRun = false): Promise<RelinkResult> {
+  const args = ["relink", "--repo", repo, "--json"];
+  if (dryRun) args.push("--dry-run");
+  return JSON.parse(await engine(args)) as RelinkResult;
 }
 
 export async function addSource(source: string, dryRun: boolean, only?: string[]): Promise<AddResult> {
@@ -395,6 +445,18 @@ export async function pruneLinks(root?: string, dryRun = false, repo?: string): 
   if (repo) args.push("--repo", repo);
   if (dryRun) args.push("--dry-run");
   return JSON.parse(await engine(args)) as PruneResult;
+}
+
+/** Every dangling link the engine can see, one absolute path per line. */
+export async function auditLinks(): Promise<string[]> {
+  const text = (await engine(["audit"])).trim();
+  return !text || text === "no dangling links" ? [] : text.split("\n");
+}
+
+/** Relink old ~/.agents/skills targets to the library; leave names with no copy. */
+export async function repairLinks(): Promise<string[]> {
+  const text = (await engine(["repair", "--yes"])).trim();
+  return text ? text.split("\n") : [];
 }
 
 export async function loadArchived(): Promise<void> {
@@ -465,8 +527,12 @@ export async function detachSkill(name: string, root: string, scope: LinkScope, 
 export async function loadProfiles(): Promise<void> {
   const map = JSON.parse(await engine(["profiles", "--json"])) as Record<string, Profile>;
   state.profiles = Object.values(map).sort((a, b) => a.name.localeCompare(b.name));
-  const raw = JSON.parse(await engine(["state", "--json"])) as { profiles?: { active?: string | null } };
+  const raw = JSON.parse(await engine(["state", "--json"])) as {
+    profiles?: { active?: string | null };
+    whitelist?: { skills?: string[] };
+  };
   state.activeProfile = raw.profiles?.active ?? "";
+  state.protectedSkills = raw.whitelist?.skills ?? [];
 }
 
 export function sortedSkills(): Skill[] {

@@ -31,6 +31,9 @@ func (m model) dashboard() string {
 		chrome = 3
 	}
 	inspH := min(max(h/5, 6), 8)
+	if m.v == vSkills && m.treePanel {
+		inspH = min(max(h/3, 12), 18)
+	}
 	// The right column stacks the list band and the inspector band with no blank
 	// line between them, so their heights must add up exactly.
 	boxH := max(h-chrome-inspH, 6)
@@ -54,10 +57,10 @@ func (m model) dashboard() string {
 		navBox := panel("workspace", "", "", m.navSidebar(max(navW-4, 10), max(navInnerH, 6)),
 			navW, boxH+inspH, m.focus == fNav)
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, m.focus == fMain)
-		overBox := panel("overview", "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
+		overBox := panel(m.overviewTitle(), "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
 		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
-		inspBox := panel("inspector", "", "", m.inspector(max(areaW-4, 16), max(inspH-2, 3)),
-			areaW, inspH, false)
+		inspBox := panel(m.inspectorTitle(), "", "", m.inspector(max(areaW-4, 16), max(inspH-2, 3)),
+			areaW, inspH, m.rootFocus)
 		rightCol := top + "\n" + inspBox
 		middle = lipgloss.JoinHorizontal(lipgloss.Top, navBox, " ", rightCol)
 
@@ -70,9 +73,9 @@ func (m model) dashboard() string {
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 		mainBox := panel(title, right, bottomRight, body, mainW, boxH, true)
-		overBox := panel("overview", "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
+		overBox := panel(m.overviewTitle(), "", "", m.overviewBody(max(overW-4, 16), max(boxH-2, 4)), overW, boxH, false)
 		top := lipgloss.JoinHorizontal(lipgloss.Top, mainBox, " ", overBox)
-		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, false)
+		inspBox := panel(m.inspectorTitle(), "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, m.rootFocus)
 		middle = top + "\n" + inspBox
 
 	default:
@@ -81,7 +84,7 @@ func (m model) dashboard() string {
 		title, right, bottomRight, body, hts := m.screen(mainCW, max(boxH-2, 4))
 		hints = hts
 		mainBox := panel(title, right, bottomRight, body, w, boxH, true)
-		inspBox := panel("inspector", "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, false)
+		inspBox := panel(m.inspectorTitle(), "", "", m.inspector(max(w-4, 16), max(inspH-2, 3)), w, inspH, m.rootFocus)
 		middle = mainBox + "\n" + inspBox
 	}
 
@@ -92,6 +95,23 @@ func (m model) dashboard() string {
 	}
 	lines = append(lines, middle, footer)
 	return strings.Join(lines, "\n")
+}
+
+func (m model) overviewTitle() string {
+	if m.overview == overviewTree {
+		return "skill tree"
+	}
+	return "overview"
+}
+
+func (m model) inspectorTitle() string {
+	if m.v == vSkills && m.treePanel {
+		return "skill tree"
+	}
+	if m.v == vSkills && m.rootFocus {
+		return "agent roots"
+	}
+	return "inspector"
 }
 
 func (m model) header(w int) string {
@@ -324,74 +344,99 @@ func (m model) inspector(w, innerH int) string {
 	switch m.v {
 	case vSkills:
 		s, onSkill := m.cursorSkill()
+		if m.treePanel {
+			return m.skillTreeBody(w, m.panelScope())
+		}
 		if !onSkill {
 			if len(m.skillRows()) > 0 {
 				return stMuted.Render("A group is selected. Press enter to fold it open or closed.")
 			}
 			return stMuted.Render("Select a skill to inspect")
 		}
+		var lines []string
+		if n := len(m.staged); n > 0 {
+			lines = append(lines, softPill(fmt.Sprintf("%d staged", n), cAmber, cAmberBg)+" "+
+				keyPill("S", "sync")+" "+keyPill("D", "discard"))
+		}
+		if m.repo != "" {
+			insp := stTitle.Render("Inspector")
+			tree := stMuted.Render("Skill tree")
+			if m.treePanel {
+				insp = stMuted.Render("Inspector")
+				tree = stTitle.Render("Skill tree")
+			}
+			lines = append(lines, insp+stMuted.Render("  |  ")+tree+stMuted.Render("  T"))
+		}
+		lines = append(lines, stTitle.Render(truncate(s.Name, w)))
 		badges := scopeCell(s.Scope, cCanvas, 12)
 		if s.Whitelisted {
 			badges += " " + lipgloss.NewStyle().Foreground(cAmber).Render("★ always")
 		}
-		if s.Scope == "project" || s.Scope == "both" {
-			badges += " " + lipgloss.NewStyle().Foreground(cSubtext).Render("◇ "+shortRepo(m.repo))
-		}
 		if s.Owner != "" {
 			badges += " " + lipgloss.NewStyle().Foreground(cViolet).Render("▤ "+s.Owner)
 		}
-
-		catalog := catalogCostOf(s)
-		body := (s.Bytes + 3) / 4
-		left := []string{
-			stValue.Render(comma(catalog)+" tok") + stMuted.Render(" catalog per session start"),
-			stSub.Render(comma(body)+" tok") + stMuted.Render(" body only when invoked"),
+		lines = append(lines, badges)
+		if kindOf(s) == "dupe" {
+			lines = append(lines, softPill("duplicate copies", cRose, cRoseBg)+" "+
+				keyPill("R", "resolve"))
 		}
-
-		// Right side: every agent folder that carries the skill, with how it lives
-		// there. This is where the detail belongs; the list only shows a count.
-		var right []string
-		total := m.folderCount(s)
-		right = append(right, stMuted.Render(folderLabel(total)))
-		add := func(root string, project bool) {
-			kind := s.Links[root]
-			mark := "▣"
-			label := "dir"
-			if kind == "link" {
-				mark = "⛓"
-				label = "link"
-			} else if kind == "" {
-				label = "?"
+		roots := m.knownRoots(m.panelScope())
+		on := 0
+		for _, root := range roots {
+			if m.linkedNow(s, root) {
+				on++
 			}
-			scope := "global"
-			if project {
-				scope = "project"
+		}
+		lines = append(lines, "", stMuted.Render(fmt.Sprintf("active in · %d of %d", on, len(roots))))
+		for i, root := range roots {
+			linked := m.linkedNow(s, root)
+			box := lipgloss.NewStyle().Foreground(cMuted).Render("☐")
+			if linked {
+				box = lipgloss.NewStyle().Foreground(cMint).Render("☑")
 			}
-			right = append(right, stSub.Render(mark+" "+root+"  ")+stMuted.Render(label+" "+scope))
+			scope := m.rootScope(root)
+			label := lipgloss.NewStyle().Foreground(cSubtext).Render(truncate(shortPath(root), max(w-6, 12)))
+			if scope == "global" {
+				label += stMuted.Render("  global")
+			}
+			row := box + " " + label
+			if p, ok := m.pendingFor(s.Name, root); ok {
+				if p.Link {
+					row += " " + lipgloss.NewStyle().Foreground(cAmber).Render("+")
+				} else {
+					row += " " + lipgloss.NewStyle().Foreground(cAmber).Render("-")
+				}
+			}
+			if m.rootFocus && i == m.rootCursor {
+				row = lipgloss.NewStyle().Foreground(cAccent).Bold(true).Render("▸ ") + row
+			} else {
+				row = "  " + row
+			}
+			lines = append(lines, stSub.Render(row))
 		}
-		for _, t := range s.Project {
-			add(t, true)
+		stored := ""
+		for _, root := range roots {
+			if s.Links[root] == "dir" {
+				stored = root
+				break
+			}
 		}
-		for _, t := range s.Global {
-			add(t, false)
+		if stored == "" && len(roots) > 0 {
+			stored = roots[0]
 		}
-		if total == 0 {
-			right = append(right, stMuted.Render("not linked anywhere: library only"))
+		if stored != "" {
+			lines = append(lines, stMuted.Render("stored in ")+
+				stSub.Render(truncate(shortPath(stored), max(w-10, 12))))
 		}
-		twoCol := w >= 88
-		var head strings.Builder
-		head.WriteString(stTitle.Render(truncate(s.Name, w)) + "\n")
-		head.WriteString(badges + "\n")
-		if twoCol {
-			cw := (w - 2) / 2
-			leftBlock := strings.Join(left, "\n")
-			rightBlock := strings.Join(right[:min(len(right), max(innerH-4, 1))], "\n")
-			head.WriteString("\n" + twoColumns(leftBlock, rightBlock, cw))
-		} else {
-			head.WriteString("\n" + strings.Join(left, "\n") + "\n")
-			head.WriteString(strings.Join(right, "\n"))
+		addBox := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
+			BorderForeground(cRule).Width(max(w-2, 10)).Align(lipgloss.Center).
+			Render("+ Add another agent")
+		lines = append(lines, addBox)
+		if m.rootFocus {
+			lines = append(lines, stMuted.Render("j/k root · space toggle · enter back · S sync"))
 		}
-		return head.String()
+		_ = innerH
+		return strings.Join(lines, "\n")
 
 	case vProfiles:
 
@@ -779,7 +824,7 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 	rows := m.skillRows()
 	body, br := m.skillBody(rows, contentW, innerH)
 	on, off := m.skillCounts(rows)
-	head := fmt.Sprintf("%d on · %d off · %d shown", on, off, len(rows))
+	head := fmt.Sprintf("%d on · %d off · %d shown", on, off, m.skillRowCount(rows))
 	if m.scope != "" {
 		// A filter hides the other scopes, so show how many exist in total. Without
 		// this, "4 shown" reads as "only 4 attached to this repository".
@@ -794,8 +839,11 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 	if m.agent != "" {
 		head = fmt.Sprintf("agent %s · %d shown", m.agent, m.skillRowCount(rows))
 	}
+	if n := len(m.staged); n > 0 {
+		head += fmt.Sprintf(" · %d staged", n)
+	}
 	return "skills", head, br, body,
-		"enter fold   t group   o panel   ]/[ width   space toggle   * favorite   a attach   d detach   f scope   q quit"
+		"enter fold   t group   o overview   T tree   i roots   space stage   S sync   D discard   ? keys"
 }
 
 // skillRowCount is how many rows are skills rather than group headers.
@@ -831,7 +879,14 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 		return "\n" + stSub.Render("No skills match filter. Press esc to reset."), "0 / 0"
 	}
 
-	limit := max(innerH-2, 1)
+	extra := 0
+	if len(m.staged) > 0 {
+		extra++
+	}
+	if m.group == groupFlat {
+		extra += 2
+	}
+	limit := max(innerH-2-extra, 1)
 	offset := m.offset
 	if m.cursor < offset {
 		offset = m.cursor
@@ -897,6 +952,11 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 	var b strings.Builder
 	b.WriteString(stMuted.Render(hdr) + "\n")
 	b.WriteString(stRule.Render(strings.Repeat("─", contentW)) + "\n")
+	if n := len(m.staged); n > 0 {
+		line := softPill(fmt.Sprintf("%d staged", n), cAmber, cAmberBg) + " " +
+			keyPill("S", "sync") + " " + keyPill("D", "discard")
+		b.WriteString(truncate(line, contentW) + "\n")
+	}
 
 	end := min(offset+limit, len(rows))
 	for i := offset; i < end; i++ {
@@ -928,6 +988,9 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 			if r.kind == 0 {
 				cnt = fmt.Sprintf("%d skill%s (%s)", r.count, plural(r.count), humanCost(total))
 			}
+			if r.kind == 1 {
+				cnt = fmt.Sprintf("%d skill%s", r.count, plural(r.count))
+			}
 			skillInnerW := curW + nameW + 2 + tokW
 			if tagsW > 0 {
 				skillInnerW += tagsW
@@ -946,43 +1009,20 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 			var headCell string
 			headW := 0
 			if r.kind == 0 && r.group == "project" && m.repo != "" {
-				// The project header is the path itself, with the agent folders that
-				// carry the skills in red: /project/franplus/<agents>/skills
-				folders := m.projectRoots()
-				names := make([]string, 0, len(folders))
-				for _, f := range folders {
-					names = append(names, strings.TrimPrefix(rootTag(f), "."))
-				}
-				parts := strings.Split(strings.TrimSuffix(m.repo, "/"), "/")
-				path := "/project/" + parts[len(parts)-1] + "/"
-				endTxt := "/skills"
-				// Folders outrank the count: if all of them do not fit beside the
-				// count, drop the count and use the whole row.
-				if lipgloss.Width(path+strings.Join(names, ",")+endTxt) > budget() {
-					cnt = ""
-				}
-				tail := strings.Join(names, ",")
-				for lipgloss.Width(path+tail+endTxt) > budget() && len(names) > 0 {
-					names = names[:len(names)-1]
-					tail = strings.Join(names, ",") + "+"
-				}
-				if tail == "" {
-					tail = "+"
-				}
-				plain := path + tail + endTxt
+				// The header names the real folder set on disk, the same string the
+				// Desktop page uses: ~/repo/{.agents, .claude}/skills.
+				plain := m.projectPathLabel()
 				if lipgloss.Width(plain) > budget() {
-					// The path alone is wider than its column: ellipsise it rather
-					// than let the panel border cut the row.
 					plain = truncate(plain, budget())
-					headCell = stMuted.Render(plain)
-				} else {
-					headCell = stMuted.Render(path) +
-						lipgloss.NewStyle().Background(rowBg).Foreground(cRose).Render(tail) +
-						stMuted.Render(endTxt)
 				}
+				headCell = stMuted.Render(plain)
 				headW = lipgloss.Width(plain)
 			} else {
-				head := truncate(r.group, budget())
+				labelText := r.group
+				if r.kind == 1 {
+					labelText = strings.TrimPrefix(r.group, "owner:")
+				}
+				head := truncate(labelText, budget())
 				// A scope section is coloured like its rows, so "global" reads green
 				// and "off" reads grey.
 				switch {
@@ -1012,23 +1052,12 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 		}
 
 		s := r.skill
-		// The logo before the name says what this row is: a real copy installed in
-		// place, or a chain back into the library.
-		// Two things earn a mark, and both sit after the name so names stay aligned:
-		// a skill that is both global and project, and a symlink.
-		kind := storageKind(s)
-		suffix := ""
-		suffixFg, _ := scopeColors(s.Scope)
-		switch {
-		case s.Scope == "both":
-			suffix = " ◉"
-		case kind == "link":
-			// U+21AA ships with every monospace font; the chain emoji does not.
-			suffix = " ↪"
-		}
-		if suffix == "" {
-			suffix = "  "
-		}
+		// One mark after the name says what the row is. The mark is the pin in
+		// Flat mode, so it is always drawn there and never guessed from scope.
+		kind := kindOf(s)
+		mark := kind
+		suffix := " " + kindGlyph(mark)
+		suffixFg := kindColor(mark)
 		suffixCell := lipgloss.NewStyle().Background(rowBg).Foreground(suffixFg).Render(suffix)
 
 		guide := r.indent
@@ -1102,8 +1131,104 @@ func (m model) skillBody(rows []treeRow, contentW, innerH int) (string, string) 
 		}
 	}
 
+	if m.group == groupFlat && len(rows) > 0 {
+		for _, line := range flatLegend() {
+			b.WriteString(stMuted.Render(truncate(line, contentW)) + "\n")
+		}
+	}
 	scroll := fmt.Sprintf("%d–%d / %d", offset+1, end, len(rows))
 	return b.String(), scroll
+}
+
+// flatLegend explains the four marks a flat row can carry. Two lines keep it
+// readable inside a narrow list panel.
+func flatLegend() []string {
+	item := func(glyph string, fg lipgloss.Color, word string) string {
+		return lipgloss.NewStyle().Foreground(fg).Render(glyph) + " " + stMuted.Render(word)
+	}
+	return []string{
+		item("◉", cMint, "global and project") + "   " + item("○", cAmber, "only in project"),
+		item("↪", cTeal, "link to library") + "   " + item("◉", cRose, "duplicate copies"),
+	}
+}
+
+// skillTreeBody is the Skill tree tab: the same skills as the list, grouped by
+// agent root, with a rounded elbow per child. The suffix is the source of truth.
+func (m model) skillTreeBody(w int, scope string) string {
+	var lines []string
+	insp := stMuted.Render("Inspector")
+	tree := stTitle.Render("Skill tree")
+	if !m.treePanel {
+		insp = stTitle.Render("Inspector")
+		tree = stMuted.Render("Skill tree")
+	}
+	lines = append(lines, insp+stMuted.Render("  |  ")+tree+stMuted.Render("  T"))
+	roots := m.knownRoots(scope)
+	shown := 0
+	for _, root := range roots {
+		var kids []Skill
+		for _, s := range m.skills {
+			if scopeKey(m, s.Scope) != scope {
+				continue
+			}
+			hit := false
+			if scope == "project" {
+				for _, p := range s.Project {
+					if p == root {
+						hit = true
+					}
+				}
+			} else {
+				for _, g := range s.Global {
+					if g == root {
+						hit = true
+					}
+				}
+			}
+			if hit {
+				kids = append(kids, s)
+			}
+		}
+		if len(kids) == 0 {
+			continue
+		}
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+		lines = append(lines, "", stSub.Render(truncate(shortPath(root), w)))
+		for i, s := range kids {
+			branch := "├─ "
+			if i == len(kids)-1 {
+				branch = "╰─ "
+			}
+			kind := kindOf(s)
+			if kind == "global" && storageKind(s) == "link" {
+				kind = "link"
+			}
+			glyph, fg := "▣", cMint
+			switch kind {
+			case "link", "both":
+				glyph, fg = "↪", cTeal
+			case "dupe":
+				glyph, fg = "●", cRose
+			case "global":
+				glyph, fg = "●", cMint
+			case "off":
+				glyph, fg = "○", cMuted
+			}
+			row := stMuted.Render("  "+branch) + stSub.Render(truncate(s.Name, max(w-8, 10))) +
+				" " + lipgloss.NewStyle().Foreground(fg).Render(glyph)
+			lines = append(lines, row)
+			shown++
+		}
+	}
+	if shown == 0 {
+		lines = append(lines, "", stMuted.Render("No linked skills in this scope."))
+	}
+	lines = append(lines, "",
+		stMuted.Render("▣ source folder"),
+		stMuted.Render("↪ link to library"),
+		stMuted.Render("● duplicate data"),
+		stMuted.Render("○ off or archived"))
+	return strings.Join(lines, "\n")
 }
 
 func (m model) profileBody(contentW int) string {
@@ -1341,33 +1466,34 @@ func (m model) helpBody(contentW int) string {
 			{"h / l", "switch focus between sidebar and list"},
 			{"tab", "cycle views smoothly (shift+tab reverses)"},
 			{"1 - 8", "jump to Skills / Profiles / MCP / Usage / Session / Versions / Agents / Help"},
-			{"f", "cycle scope filter: all, loaded, global, project, both, off"},
+			{"f", "cycle scope filter: all, loaded, global, project, both, off, broken"},
 			{"t", "cycle grouping: scope, collection, flat"},
-			{"o", "switch the overview panel: budget, connect"},
+			{"T", "switch panel: Inspector or Skill tree"},
+			{"o", "overview: budget, tree, connect"},
 			{"] / [", "widen or narrow the overview column"},
-			{"enter", "fold or unfold the selected source collection"},
+			{"enter", "fold or unfold a group"},
 			{"/", "filter skills by name"},
-			{"esc", "clear filter and return to skills"},
+			{"esc", "clear filter, close roots, back to skills"},
 		}},
-		{"SCOPE ICONS", [][2]string{
-			{"◉ both", "global and this repository"},
-			{"● global", "loaded into every session of every agent"},
-			{"○ project", "loaded only inside the current repository"},
-			{"◇ pool", "staged in the on-demand pool, not linked yet"},
-			{"· off", "in the library, linked nowhere, never loads"},
-			{"✕ broken", "a link points at a missing directory"},
-		}},
-		{"AGENTS", [][2]string{
-			{"o", "open the selected agent's config directory"},
-			{"O", "open its first skill directory"},
-			{"c", "copy that path to the clipboard"},
+		{"ROW MARKS", [][2]string{
+			{"◉", "global and project; red means duplicate real copies"},
+			{"○", "real project folder, off, or archived"},
+			{"↪", "project entry linked into the library"},
+			{"●", "global; the tree tab shows whether it is a link"},
+			{"◇ ◈ ✕", "pool, orphan, broken"},
 		}},
 		{"ACTIONS", [][2]string{
-			{"space", "toggle global on/off or MCP server (confirms)"},
+			{"space", "stage every agent root on or off"},
+			{"a / d", "stage all roots on / off (no write yet)"},
+			{"i", "enter the agent roots list"},
+			{"space", "in roots: toggle one root"},
+			{"S / D", "sync staged changes / discard them"},
+			{"R", "resolve duplicate: keep the global root"},
+			{"x", "archive the skill (arms confirm)"},
 			{"!", "pin or unpin always-on whitelist"},
 			{"*", "favorite the skill"},
-			{"a / d", "attach / detach skill in current repo"},
-			{"enter", "apply selected profile (or open view in sidebar)"},
+			{"enter", "profiles: apply to project only"},
+			{"G", "profiles: apply with global list (confirms)"},
 			{"q", "quit"},
 		}},
 	}
@@ -1798,6 +1924,51 @@ func scopeIcon(scope string) string {
 		return "▣"
 	}
 	return "·"
+}
+
+// kindGlyph is the one glyph after a skill name. It is also the Flat pin.
+func kindGlyph(kind string) string {
+	switch kind {
+	case "both":
+		return "◉"
+	case "dupe":
+		return "◉"
+	case "source":
+		return "○"
+	case "link":
+		return "↪"
+	case "global":
+		return "●"
+	case "pool":
+		return "◇"
+	case "orphan":
+		return "◈"
+	case "broken":
+		return "✕"
+	case "archived", "off":
+		return "○"
+	}
+	return "·"
+}
+
+func kindColor(kind string) lipgloss.Color {
+	switch kind {
+	case "both":
+		return cMint
+	case "dupe", "broken":
+		return cRose
+	case "source":
+		return cAmber
+	case "link":
+		return cTeal
+	case "global":
+		return cMint
+	case "pool", "orphan":
+		return cViolet
+	case "archived", "off":
+		return cMuted
+	}
+	return cRule
 }
 
 // scopeWord is the text after the icon. No "ON" prefix: the icon already says it.

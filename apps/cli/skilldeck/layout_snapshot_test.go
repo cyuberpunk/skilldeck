@@ -224,8 +224,8 @@ func TestSnapshotCountersAgree(t *testing.T) {
 			if on != wantOn || off != wantOff {
 				t.Errorf("%dx%d folded=%v title says %d on · %d off, rows say %d · %d", size.w, size.h, folded, on, off, wantOn, wantOff)
 			}
-			if shown != len(rows) || total != len(rows) {
-				t.Errorf("%dx%d folded=%v title says %d shown, counter says /%d, rows are %d", size.w, size.h, folded, shown, total, len(rows))
+			if shown != m.skillRowCount(rows) || total != len(rows) {
+				t.Errorf("%dx%d folded=%v title says %d shown, counter says /%d, skills are %d, rows are %d", size.w, size.h, folded, shown, total, m.skillRowCount(rows), len(rows))
 			}
 			if rendered := scrollIdx - titleIdx - 3; end-start+1 != rendered {
 				t.Errorf("%dx%d folded=%v counter shows %d rows but panel rendered %d", size.w, size.h, folded, end-start+1, rendered)

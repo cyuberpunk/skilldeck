@@ -25,8 +25,12 @@ function isPath(value: string): boolean {
   return value.includes("/") || value.includes("\\");
 }
 
+function scopeRepo(): string {
+  return state.scope === "global" ? "." : state.scope;
+}
+
 async function refresh(): Promise<void> {
-  const rows = await importItems(true);
+  const rows = await importItems(true, scopeRepo());
   items = rows;
   picked = new Set([...picked].filter((key) => rows.some((item) => canImport(item) && keyOf(item) === key)));
 }
@@ -58,7 +62,7 @@ export async function run(): Promise<void> {
   if (selectedCount() === 0) return;
   const names = [...new Set(items.filter((item) => canImport(item) && picked.has(keyOf(item))).map((item) => item.name))];
   try {
-    outcomes = await importItems(false, ".", names);
+    outcomes = await importItems(false, scopeRepo(), names);
     const adopted = outcomes.filter((item) => item.action === "import" || item.action === "link").length;
     const conflicts = outcomes.filter((item) => item.conflict).length;
     state.notice = adopted + " adopted, " + conflicts + " left as conflicts";

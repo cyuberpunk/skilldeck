@@ -1,5 +1,5 @@
 import type { LinkScope, LinkTarget, Skill } from "../engine";
-import { adoptFolder, archiveSkill, attachSkill, cleanupSkill, copySkill, detachSkill, engine, loadArchived, loadSkills, openPath, pruneLinks, purgeSkill, sortedSkills, state, unarchiveSkill } from "../engine";
+import { adoptFolder, archiveSkill, attachSkill, auditLinks, cleanupSkill, copySkill, detachSkill, engine, importItems, loadArchived, loadSkills, openPath, pruneLinks, purgeSkill, relinkProject, repairLinks, sortedSkills, state, unarchiveSkill } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
 import { icon, scopeIcon } from "../ui/icons";
@@ -20,6 +20,10 @@ const ROW_LIMIT = 60;
 // click (Babak 2): the reader sees what will change before anything moves.
 type Staged = { name: string; root: string; scope: LinkScope; on: boolean; repo: string };
 const staged: Staged[] = [];
+
+// The Repair panel replaces the inspector while it is open. It is UI state only:
+// audits read, staged link changes still go through Sync.
+let repairOpen = false;
 
 function panelScope(): LinkScope {
   return state.scope === "global" ? "global" : "project";
@@ -81,7 +85,7 @@ export async function applyStaged(): Promise<void> {
         : await detachSkill(change.name, change.root, change.scope, change.repo);
       const text = result.actions.join(" ");
       staged.splice(staged.indexOf(change), 1);
-      if (text.includes("skip real dir")) failed.push(change.root + " is a real folder, not a link");
+      if (text.includes("skip real dir")) failed.push(change.name + " in " + change.root + " is a real folder, not a link");
       else done.push((change.on ? "linked " : "off ") + change.root + (change.scope === "project" ? " in this project" : ""));
     } catch (err) {
       failed.push(change.root + ": " + String(err));
@@ -245,6 +249,55 @@ function collectionKey(skill: Skill): string {
   return skill.owner || "local (hand-written)";
 }
 
+type SkillGroup = { key: string; title: string; path: string; items: Skill[] };
+
+// The keyboard and the screen must walk the same order, so the render and the
+// navigation both read this grouping instead of each sorting on its own.
+function groupedSkills(): SkillGroup[] {
+  const rows = sortedSkills();
+  const groups = new Map<string, SkillGroup>();
+  if (state.group === "flat") {
+    groups.set("", { key: "", title: "", path: "", items: [...rows].sort((a, b) => a.name.localeCompare(b.name)) });
+  } else if (state.group === "collection") {
+    for (const skill of rows) {
+      const key = "c:" + collectionKey(skill);
+      const hit = groups.get(key);
+      if (hit) hit.items.push(skill);
+      else groups.set(key, { key, title: collectionKey(skill), path: "", items: [skill] });
+    }
+  } else {
+    // Scope mode: the project group takes both and project, because both means the
+    // skill is installed globally and in this repository at once.
+    for (const skill of rows) {
+      const key = skill.scope === "both" ? "project" : skill.scope;
+      const hit = groups.get(key);
+      if (hit) hit.items.push(skill);
+      else groups.set(key, { key, title: key, path: "", items: [skill] });
+    }
+  }
+
+  const order = ["project", "global", "pool", "off", "broken", "orphan", "archived"];
+  return [...groups.values()].sort((a, b) => {
+    if (state.group === "flat") return 0;
+    if (state.group === "collection") {
+      const na = a.key === "c:local (hand-written)" ? 1 : 0;
+      const nb = b.key === "c:local (hand-written)" ? 1 : 0;
+      return na - nb || a.key.localeCompare(b.key);
+    }
+    const ia = order.indexOf(a.key);
+    const ib = order.indexOf(b.key);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
+
+// Names in the order the rows are painted, collapsed groups and the row cap
+// included. Arrow keys use this, so selection never jumps across a group.
+export function visibleSkillNames(): string[] {
+  return groupedSkills()
+    .filter((group) => !state.collapsed.includes(group.key))
+    .flatMap((group) => group.items.slice(0, ROW_LIMIT).map((skill) => skill.name));
+}
+
 function segButton(group: string, text: string): string {
   return `<button data-group="${group}" data-on="${state.group === group}">${text}</button>`;
 }
@@ -302,43 +355,11 @@ export function render(): string {
   const broken = state.skills.filter((s) => s.scope === "broken").length;
   const selected = state.skills.find((s) => s.name === state.selected.skills);
 
-  const groups = new Map<string, { title: string; path: string; items: Skill[] }>();
-  if (state.group === "flat") {
-    groups.set("", { title: "", path: "", items: [...rows].sort((a, b) => a.name.localeCompare(b.name)) });
-  } else if (state.group === "collection") {
-    for (const skill of rows) {
-      const key = "c:" + collectionKey(skill);
-      const hit = groups.get(key);
-      if (hit) hit.items.push(skill);
-      else groups.set(key, { title: collectionKey(skill), path: "", items: [skill] });
-    }
-  } else {
-    // Scope mode: the project group takes both and project, because both means the
-    // skill is installed globally and in this repository at once.
-    for (const skill of rows) {
-      const key = skill.scope === "both" ? "project" : skill.scope;
-      const hit = groups.get(key);
-      if (hit) hit.items.push(skill);
-      else groups.set(key, { title: key, path: "", items: [skill] });
-    }
-  }
-
-  const order = ["project", "global", "pool", "off", "broken", "orphan", "archived"];
-  const entries = [...groups.entries()].sort((a, b) => {
-    if (state.group === "flat") return 0;
-    if (state.group === "collection") {
-      const na = a[0] === "c:local (hand-written)" ? 1 : 0;
-      const nb = b[0] === "c:local (hand-written)" ? 1 : 0;
-      return na - nb || a[0].localeCompare(b[0]);
-    }
-    const ia = order.indexOf(a[0]);
-    const ib = order.indexOf(b[0]);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
-
+  const entries = groupedSkills();
   const list = rows.length === 0
     ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
-    : entries.map(([key, group]) => {
+    : entries.map((group) => {
+        const key = group.key;
         const head = state.group === "flat" ? "" : groupHeader(key, group.title, group.items, key === "project" ? projectPath(group.items) : "");
         const closed = state.collapsed.includes(key);
         const shown = group.items.slice(0, ROW_LIMIT);
@@ -352,7 +373,7 @@ export function render(): string {
   const archived = state.group === "scope" ? archivedBlock() : "";
   const filterbar = `<div class="filterbar"><label class="search"><input id="query" placeholder="Search skills, tags, agents" value="${esc(state.query)}"><kbd>/</kbd></label><span class="spacer"></span><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>`;
 
-  return `<div class="toolbar skills-toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><button class="pill skills-add" id="open-import">${icon("plus", 12)} Add Skill</button></div>
+  return `<div class="toolbar skills-toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><button class="pill skills-repair" data-repair="open" aria-expanded="${repairOpen}">Repair</button><button class="pill skills-add" id="open-import">${icon("plus", 12)} Add Skill</button></div>
     ${syncBar()}
     <div class="stats">
       <div class="stat"><span class="label">catalog cost</span><span class="value">${human(catalog)}</span><span class="hint">tokens per session start</span></div>
@@ -361,9 +382,9 @@ export function render(): string {
       <div class="stat"><span class="label">updates</span><span class="value">${outdated}</span><span class="hint">of ${sources} sources checked</span></div>
     </div>
     ${filterbar}
-    ${broken > 0 ? `<div class="warn-strip"><span>${broken} skill links point at a missing library copy</span><button class="pill" data-prune="all">Remove dangling links</button></div>` : ""}
+    ${broken > 0 ? `<div class="warn-strip"><span>${broken} skill ${broken === 1 ? "link points" : "links point"} at a missing library copy</span><button class="pill" data-prune="all">Remove dangling links</button></div>` : ""}
     <div class="list skills-list">${tableHead("list-head", ["skill", "agents", "cost", ""])}<div class="rows">${list}</div>${archived}${legend}</div>
-    ${inspector(selected)}`;
+    ${repairOpen ? repairPanel() : inspector(selected)}`;
 }
 
 // ---------------------------------------------------------------- inspector
@@ -397,6 +418,66 @@ function inspector(selected: Skill | undefined): string {
   return `<aside class="insp"><div class="skills-insp">${tabs}${body}${tree}</div></aside>`;
 }
 
+// ---------------------------------------------------------------- repair
+
+export function openRepair(): void {
+  repairOpen = true;
+}
+
+export function closeRepair(): void {
+  repairOpen = false;
+}
+
+export function repairVisible(): boolean {
+  return repairOpen;
+}
+
+type RepairHealth = { broken: number; dupes: number; real: number; globalLinks: number };
+
+function repairHealth(): RepairHealth {
+  let broken = 0;
+  let dupes = 0;
+  let real = 0;
+  let globalLinks = 0;
+  for (const skill of state.skills) {
+    if (skill.scope === "broken") broken++;
+    if (kindOf(skill) === "dupe") dupes++;
+    for (const target of targetsOf(skill)) {
+      if (target.kind === "dir") real++;
+      if (target.scope === "global" && target.kind === "link") globalLinks++;
+    }
+  }
+  return { broken, dupes, real, globalLinks };
+}
+
+function repairStat(tone: string, value: number, caption: string): string {
+  const state = value === 0 ? "zero" : tone;
+  return `<div class="repair-stat" data-tone="${state}"><b>${value}</b><span>${caption}</span></div>`;
+}
+
+function repairPanel(): string {
+  const health = repairHealth();
+  const scope = state.scope === "global" ? "the global roots" : "this project";
+  return `<aside class="insp"><div class="skills-insp repair-panel">
+    <div class="repair-head">${label("maintain")}<button class="pill" data-repair="close">Close</button></div>
+    <h2>Repair &amp; maintain</h2>
+    <p class="hint">Link health for ${scope}. Audit only reads; Repair and Import write through the engine.${state.scope === "global" ? " Global off stages changes for Sync." : ""}</p>
+    <div class="repair-grid">
+      ${repairStat("broken", health.broken, health.broken === 1 ? "dangling link" : "dangling links")}
+      ${repairStat("dupe", health.dupes, "duplicate data")}
+      ${repairStat("source", health.real, health.real === 1 ? "real folder" : "real folders")}
+      ${repairStat("global", health.globalLinks, health.globalLinks === 1 ? "global link" : "global links")}
+    </div>
+    <div class="repair-actions">
+      <button class="pill" data-repair="audit">Audit links</button>
+      ${state.scope === "global" ? `<button class="pill" data-repair="repair">Repair links</button>` : `<button class="pill" data-repair="project-repair">Repair project</button>`}
+      <button class="pill" data-repair="import">Import real folders</button>
+      ${state.scope === "global" ? `<button class="pill repair-danger" data-repair="global-off"${health.globalLinks ? "" : " disabled"}>Turn off all global</button>` : ""}
+    </div>
+    <p class="hint">Repair relinks old <code>~/.agents/skills</code> links to the library. In a project, Repair project imports real folders, repoints matching links at the library, then removes dangling links. A real folder whose SKILL.md is itself a symlink is skipped.${state.scope === "global" ? " Global off only stages, Sync removes the links and the library copy stays. Whitelisted tools are kept on." : ""}</p>
+  </div></aside>`;
+}
+
 function inspectorBody(skill: Skill): string {
   const scope = panelScope();
   const targets = targetsOf(skill);
@@ -410,9 +491,10 @@ function inspectorBody(skill: Skill): string {
     const target = targetAt(skill, scope, root);
     const isLinked = Boolean(target);
     const isLink = target?.kind === "link";
+    const isReal = target?.kind === "dir";
     const pending = stagedFor(skill.name, root, scope);
     const shownOn = pending ? pending.on : isLinked;
-    const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-link-scope="${scope}" data-on="${shownOn}" data-link="${isLink}" aria-checked="${shownOn}" data-pending="${Boolean(pending)}"></button>`;
+    const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-link-scope="${scope}" data-on="${shownOn}" data-link="${isLink}" data-real="${isReal}" aria-checked="${shownOn}" data-pending="${Boolean(pending)}"${isReal ? ' disabled aria-disabled="true" title="real folder, not a link"' : ""}></button>`;
     return `<div class="folder" data-pending="${Boolean(pending)}"><span class="p agent">${esc(rootLabel(root))}</span><span class="k root">${esc(root)}</span>${toggle}</div>`;
   }).join("");
   const linkCount = targets.filter((target) => target.kind === "link").length;
@@ -523,6 +605,14 @@ export async function toggleFavorite(name: string): Promise<void> {
 
 // One click stages the opposite of what the row shows; Sync writes it.
 export async function toggleLink(name: string, root: string, on: boolean, scope: LinkScope = panelScope()): Promise<void> {
+  const skill = state.skills.find((item) => item.name === name);
+  const target = skill ? targetAt(skill, scope, root) : undefined;
+  // A real folder is the skill, not a link. Off cannot remove it, so do not
+  // stage a write the engine will only skip.
+  if (target?.kind === "dir") {
+    state.notice = `${name} in ${root} is a real folder, not a link. Use Archive or Resolve duplicate.`;
+    return;
+  }
   stageLink(name, root, scope, !on);
   state.notice = `staged ${on ? "off" : "link"} ${root}${scope === "project" ? " in this project" : ""}, press Sync to write it`;
 }
@@ -587,6 +677,100 @@ export async function pruneBrokenLinks(): Promise<void> {
     state.error = String(err);
   }
   await load();
+}
+
+export async function auditLinksAction(): Promise<void> {
+  try {
+    if (state.scope === "global") {
+      const bad = await auditLinks();
+      state.notice = bad.length
+        ? `found ${bad.length} dangling link${bad.length === 1 ? "" : "s"}, press Repair links`
+        : "no dangling links";
+    } else {
+      const res = await pruneLinks(undefined, true, state.scope);
+      state.notice = res.count
+        ? `found ${res.count} dangling link${res.count === 1 ? "" : "s"} in this project`
+        : "no dangling links in this project";
+    }
+    state.error = "";
+  } catch (err) {
+    state.error = String(err);
+  }
+}
+
+export async function repairLinksAction(): Promise<void> {
+  try {
+    if (state.scope === "global") {
+      const lines = await repairLinks();
+      const fixed = lines.filter((line) => !line.startsWith("left ")).length;
+      const left = lines.length - fixed;
+      state.notice = fixed ? `repaired ${fixed} link${fixed === 1 ? "" : "s"}` : "no links repaired";
+      state.error = left ? `${left} link${left === 1 ? "" : "s"} could not be repaired, no library copy` : "";
+    } else {
+      const res = await pruneLinks(undefined, false, state.scope);
+      state.notice = `removed ${res.count} dangling link${res.count === 1 ? "" : "s"} in this project`;
+      state.error = "";
+    }
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+// Project repair does the full pass: repoint matching links at the library,
+// import what is left, then prune what is still dangling. Import moves a real
+// folder, so the app handler asks for the second click before this runs.
+export async function repairProjectAction(): Promise<void> {
+  try {
+    const repo = state.scope;
+    const relinked = await relinkProject(repo);
+    const items = await importItems(false, repo, undefined, true);
+    const imported = items.filter((item) => item.action === "import").length;
+    const linked = items.filter((item) => item.action === "link").length;
+    const pruned = await pruneLinks(undefined, false, repo);
+    const conflicts =
+      items.filter((item) => item.conflict).length +
+      relinked.skipped.filter((item) => item.reason === "content differs").length;
+    state.notice = `project repair: imported ${imported}, linked ${linked}, relinked ${relinked.count}, removed ${pruned.count} dangling`;
+    state.error = conflicts
+      ? `${conflicts} item${conflicts === 1 ? "" : "s"} left alone, content differs from the library`
+      : "";
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
+// One button stages every global link off, except whitelisted tools.
+// Real folders are not links, so they are never staged; Sync writes the
+// removals and keeps every library copy.
+export async function turnOffAllGlobal(): Promise<void> {
+  const keep = new Set(state.protectedSkills);
+  const kept = new Set<string>();
+  let count = 0;
+  for (const skill of state.skills) {
+    if (keep.has(skill.name)) {
+      if (targetsOf(skill).some((target) => target.scope === "global" && target.kind === "link")) {
+        kept.add(skill.name);
+      }
+      continue;
+    }
+    for (const target of targetsOf(skill)) {
+      if (target.scope !== "global" || target.kind !== "link") continue;
+      stageLink(skill.name, target.root, "global", false);
+      count++;
+    }
+  }
+  repairOpen = false;
+  const keptText = kept.size
+    ? `, kept ${kept.size} protected tool${kept.size === 1 ? "" : "s"}`
+    : "";
+  state.notice = count
+    ? `staged off for ${count} global link${count === 1 ? "" : "s"}${keptText}, press Sync to write it`
+    : kept.size
+      ? `no global links to turn off${keptText}`
+      : "no global links to turn off";
+  state.error = "";
 }
 
 export function adoptTarget(): { root: string; scope: LinkScope } {

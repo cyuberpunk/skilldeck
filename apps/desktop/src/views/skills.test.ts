@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, "document", {
 });
 
 const { state } = await import("../engine");
-const { discardStaged, render, stagedChanges, toggleLink, turnOffEverywhere } = await import("./skills");
+const { closeRepair, discardStaged, openRepair, render, repairVisible, stagedChanges, toggleLink, turnOffAllGlobal, turnOffEverywhere, visibleSkillNames } = await import("./skills");
 
 function skill(name: string, patch: Partial<Skill> = {}): Skill {
   return {
@@ -36,6 +36,7 @@ function skill(name: string, patch: Partial<Skill> = {}): Skill {
 }
 
 function reset(): void {
+  closeRepair();
   discardStaged();
   state.skills = [];
   state.agents = [];
@@ -46,6 +47,7 @@ function reset(): void {
   state.collapsed = [];
   state.query = "";
   state.scope = "global";
+  state.protectedSkills = [];
   state.selected.skills = "";
 }
 
@@ -192,5 +194,95 @@ describe("skills render", () => {
     expect(html).toContain("Duplicate data");
     expect(html).not.toContain(">dir<");
     expect(html).not.toContain(">link<");
+  });
+
+  it("refuses to stage a real folder as a link", async () => {
+    state.scope = "/project/franplus";
+    state.selected.skills = "impeccable";
+    state.agents = [
+      { key: "claude", name: "Claude Code", installed: true, binary: "claude", manager: "", version: "", home: "", skillRoots: [], skills: 1, mcp: 0, globalPath: ".agents/skills", projectPath: ".claude/skills" },
+    ];
+    state.skills = [skill("impeccable", {
+      scope: "both",
+      global: [".agents/skills"],
+      project: [".claude/skills"],
+      links: { ".agents/skills": "link", ".claude/skills": "dir" },
+      targets: [
+        { root: ".agents/skills", scope: "global", kind: "link", path: "/home/u/.agents/skills/impeccable" },
+        { root: ".claude/skills", scope: "project", kind: "dir", path: "/project/franplus/.claude/skills/impeccable" },
+      ],
+    })];
+    const html = render();
+    expect(html).toContain('data-real="true"');
+    expect(html).toContain('disabled aria-disabled="true"');
+    await toggleLink("impeccable", ".claude/skills", true, "project");
+    expect(stagedChanges()).toHaveLength(0);
+    expect(state.notice).toContain("real folder");
+  });
+
+  it("walks the keyboard in the order the groups paint", () => {
+    state.scope = "/project/franplus";
+    state.group = "scope";
+    state.skills = [
+      skill("zeta", { scope: "project", project: [".agents/skills"], links: { ".agents/skills": "dir" } }),
+      skill("alpha", { scope: "global", global: [".agents/skills"], links: { ".agents/skills": "link" } }),
+      skill("beta", { scope: "both", global: [".agents/skills"], project: [".agents/skills"], links: { ".agents/skills": "dir" } }),
+    ];
+    expect(visibleSkillNames()).toEqual(["beta", "zeta", "alpha"]);
+    state.collapsed = ["global"];
+    expect(visibleSkillNames()).toEqual(["beta", "zeta"]);
+    state.group = "flat";
+    expect(visibleSkillNames()).toEqual(["alpha", "beta", "zeta"]);
+  });
+
+  it("opens the repair panel and stages every global link off", async () => {
+    state.scope = "global";
+    state.skills = [
+      skill("linked", { scope: "global", global: [".agents/skills"], links: { ".agents/skills": "link" } }),
+      skill("second", { scope: "global", global: [".claude/skills"], links: { ".claude/skills": "link" } }),
+    ];
+    openRepair();
+    const html = render();
+    expect(repairVisible()).toBe(true);
+    expect(html).toContain("Repair &amp; maintain");
+    expect(html).toContain("Turn off all global");
+    expect(html).toContain('aria-expanded="true"');
+    await turnOffAllGlobal();
+    expect(repairVisible()).toBe(false);
+    expect(stagedChanges()).toHaveLength(2);
+    expect(stagedChanges().every((change) => change.scope === "global" && change.on === false)).toBe(true);
+    expect(state.notice).toContain("staged off for 2 global links");
+  });
+
+  it("keeps whitelisted tools on during a bulk off", async () => {
+    state.scope = "global";
+    state.protectedSkills = ["linked"];
+    state.skills = [
+      skill("linked", { scope: "global", global: [".agents/skills"], links: { ".agents/skills": "link" } }),
+      skill("second", { scope: "global", global: [".claude/skills"], links: { ".claude/skills": "link" } }),
+    ];
+    await turnOffAllGlobal();
+    expect(stagedChanges()).toHaveLength(1);
+    expect(stagedChanges()[0].name).toBe("second");
+    expect(state.notice).toContain("kept 1 protected tool");
+  });
+
+  it("says which tools it kept when nothing is left to stage", async () => {
+    state.scope = "global";
+    state.protectedSkills = ["linked"];
+    state.skills = [
+      skill("linked", { scope: "global", global: [".agents/skills"], links: { ".agents/skills": "link" } }),
+    ];
+    await turnOffAllGlobal();
+    expect(stagedChanges()).toHaveLength(0);
+    expect(state.notice).toContain("kept 1 protected tool");
+  });
+
+  it("offers project repair only outside the global scope", () => {
+    state.scope = "/project/franplus";
+    openRepair();
+    const html = render();
+    expect(html).toContain("Repair project");
+    expect(html).not.toContain("Turn off all global");
   });
 });

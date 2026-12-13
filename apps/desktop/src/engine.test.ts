@@ -13,7 +13,7 @@ Object.defineProperty(globalThis, "document", {
   configurable: true,
 });
 
-const { sortedSkills, state } = await import("./engine");
+const { applyProfile, engine, sortedSkills, state } = await import("./engine");
 
 function skill(name: string, scope: string, tags: string[] = [], owner = ""): Skill {
   return {
@@ -50,6 +50,44 @@ const searchable: Skill[] = [
 
 beforeEach(() => {
   state.query = "";
+});
+
+describe("engine bridge", () => {
+  it("waits for the Tauri IPC bridge before the first call", async () => {
+    const base = globalThis as unknown as { window?: unknown; __TAURI_INTERNALS__?: unknown };
+    base.window = globalThis;
+    delete base.__TAURI_INTERNALS__;
+    const calls: unknown[] = [];
+    setTimeout(() => {
+      base.__TAURI_INTERNALS__ = {
+        invoke: async (_cmd: string, args: unknown) => {
+          calls.push(args);
+          return "ok";
+        },
+      };
+    }, 10);
+
+    await expect(engine(["repos", "--json"])).resolves.toBe("ok");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps global untouched unless the caller asks for it", async () => {
+    const base = globalThis as unknown as { window?: unknown; __TAURI_INTERNALS__?: unknown };
+    base.window = globalThis;
+    const calls: string[][] = [];
+    base.__TAURI_INTERNALS__ = {
+      invoke: async (_cmd: string, args: { args: string[] }) => {
+        calls.push(args.args);
+        return "{}";
+      },
+    };
+
+    await applyProfile("coding");
+    await applyProfile("coding", true);
+
+    expect(calls[0]).toContain("--no-global");
+    expect(calls[1]).not.toContain("--no-global");
+  });
 });
 
 describe("sortedSkills ordering", () => {

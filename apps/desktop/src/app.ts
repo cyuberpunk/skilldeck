@@ -151,6 +151,23 @@ async function boot(): Promise<void> {
   render();
 }
 
+// The arrow keys must keep the list under the reader. A render rebuilds the
+// rows and drops scrollTop, so put the selected row back with three rows of
+// breathing room below it. At the end of the list the browser clamps this.
+function keepSelectionVisible(): void {
+  const rows = root.querySelector<HTMLElement>(".rows");
+  const selected = rows?.querySelector<HTMLElement>("[data-selected='true']");
+  if (!rows || !selected) return;
+  const box = rows.getBoundingClientRect();
+  const row = selected.getBoundingClientRect();
+  const below = 3 * (row.height + 2);
+  if (row.bottom + below > box.bottom) {
+    rows.scrollTop += row.bottom + below - box.bottom;
+  } else if (row.top < box.top) {
+    rows.scrollTop -= box.top - row.top;
+  }
+}
+
 function render(): void {
   applyTheme();
   const on = state.skills.filter((s) => s.loaded).length;
@@ -191,6 +208,7 @@ function render(): void {
     ${statusBar()}
   </div>`;
   wire();
+  keepSelectionVisible();
   } catch (err) {
     state.error = String(err);
     root.innerHTML = `<div class="empty">render failed: ${esc(state.error)}</div>`;
@@ -238,6 +256,12 @@ function wire(): void {
     const name = (document.getElementById("detail-apply") as HTMLElement).dataset.name ?? "";
     void profiles.apply(name).then(render);
   });
+  document.getElementById("detail-apply-global")?.addEventListener("click", (event) => {
+    const button = event.currentTarget as HTMLElement;
+    const name = button.dataset.name ?? "";
+    button.title = profiles.impact(name);
+    if (confirmed(button)) void profiles.apply(name, true).then(render);
+  });
   root.querySelectorAll<HTMLElement>("[data-toggle-mcp]").forEach((toggle) => {
     toggle.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -263,6 +287,38 @@ function wire(): void {
     state.view = "import";
     render();
     void loadView("import");
+  });
+  root.querySelectorAll<HTMLElement>("[data-repair]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const action = button.dataset.repair ?? "";
+      if (action === "open") {
+        skills.openRepair();
+        render();
+      } else if (action === "close") {
+        skills.closeRepair();
+        render();
+      } else if (action === "audit") {
+        void skills.auditLinksAction().then(render);
+      } else if (action === "repair") {
+        void skills.repairLinksAction().then(render);
+      } else if (action === "project-repair" && confirmed(button)) {
+        void skills.repairProjectAction().then(render);
+      } else if (action === "import") {
+        skills.closeRepair();
+        state.view = "import";
+        render();
+        void loadView("import");
+      } else if (action === "global-off" && confirmed(button)) {
+        // Refresh the whitelist first: the app may have booted before the
+        // owner protected another tool.
+        void loadProfiles()
+          .then(() => skills.turnOffAllGlobal())
+          .catch((err) => {
+            state.error = String(err);
+          })
+          .then(render);
+      }
+    });
   });
   document.getElementById("scope-chip")?.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -553,6 +609,12 @@ function wire(): void {
     const name = (document.getElementById("apply-profile") as HTMLElement).dataset.name ?? "";
     void profiles.apply(name).then(render);
   });
+  document.getElementById("apply-profile-global")?.addEventListener("click", (event) => {
+    const button = event.currentTarget as HTMLElement;
+    const name = button.dataset.name ?? "";
+    button.title = profiles.impact(name);
+    if (confirmed(button)) void profiles.apply(name, true).then(render);
+  });
   document.getElementById("duplicate-profile")?.addEventListener("click", () => {
     const name = (document.getElementById("duplicate-profile") as HTMLElement).dataset.name ?? "";
     // A copy is one click; the name carries a suffix the engine validates.
@@ -628,7 +690,9 @@ export function start(): void {
     if (typing) return;
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (state.view === "skills" || state.view === "favourites")) {
       event.preventDefault();
-      const names = sortedSkills().map((skill) => skill.name);
+      const names = state.view === "skills"
+        ? skills.visibleSkillNames()
+        : sortedSkills().map((skill) => skill.name);
       if (names.length === 0) return;
       const current = names.indexOf(state.selected[state.view]);
       const step = event.key === "ArrowDown" ? 1 : -1;

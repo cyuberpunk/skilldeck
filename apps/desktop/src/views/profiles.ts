@@ -1,5 +1,5 @@
 import type { Profile } from "../engine";
-import { applyProfile, duplicateProfile, loadProfiles, state } from "../engine";
+import { applyImpact, applyProfile, duplicateProfile, loadProfiles, state } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
 import { bytesTokens, esc, folders, human } from "../ui/format";
@@ -71,11 +71,13 @@ function detail(profile: Profile): string {
       ${label(`included · ${included.length}`)}
       ${included.length === 0 ? '<p class="hint">No skills included.</p>' : `<div class="insp-list">${included.slice(0, LIST_LIMIT).map(([name]) => `<div class="folder"><span class="m">·</span><span class="p">${esc(name)}</span><span class="k">skill</span></div>`).join("")}${included.length > LIST_LIMIT ? `<div class="folder"><span class="m">·</span><span class="p">${included.length - LIST_LIMIT} more</span><span class="k">skill</span></div>` : ""}</div>`}
       ${profile.mcp.length > 0 ? `${label("mcp")}${rows(profile.mcp, "server")}` : ""}
+      <p class="hint">Apply to project leaves global untouched. Apply with global replaces the global on-list.</p>
       <p class="hint">Dates are not recorded by the engine yet, so this screen shows content only.</p>
       <div class="spacer"></div>
       <div class="insp-actions">
         <button class="pill" id="edit-profile" data-name="${esc(profile.name)}" style="justify-content:center">Edit</button>
         <button class="pill" id="detail-apply" data-name="${esc(profile.name)}" style="justify-content:center">Apply to project</button>
+        <button class="pill" id="detail-apply-global" data-name="${esc(profile.name)}" style="justify-content:center">Apply with global</button>
       </div>
     </aside>`;
 }
@@ -114,10 +116,11 @@ export function render(): string {
     ${label(`project · ${selected.project.length}`)}
     ${selected.project.length === 0 ? '<p class="hint">No project skills.</p>' : rows(selected.project, "skill")}
     ${selected.mcp.length > 0 ? `${label("mcp")}${rows(selected.mcp, "server")}` : ""}
-    <p class="hint">Applying writes the global list into every agent root and the project list into the repo the app runs in. Library skills are never deleted.</p>
+    <p class="hint">Apply to project writes the project list and leaves global untouched. Apply with global also replaces the global on-list, so skills not in this profile turn off. Library skills are never deleted.</p>
     <div class="insp-actions">
       <button class="pill" id="edit-profile" data-name="${esc(selected.name)}" style="justify-content:center">Edit</button>
       <button class="pill" id="apply-profile" data-name="${esc(selected.name)}" style="justify-content:center">Apply to project</button>
+      <button class="pill" id="apply-profile-global" data-name="${esc(selected.name)}" style="justify-content:center">Apply with global</button>
       <button class="pill" id="duplicate-profile" data-name="${esc(selected.name)}" style="justify-content:center">Duplicate</button>
     </div>`
     : `<p class="hint">No profiles yet. Save one from the engine or duplicate an existing one.</p>`;
@@ -135,14 +138,19 @@ export function render(): string {
     <aside class="insp">${insp}</aside>`;
 }
 
-export async function apply(name: string): Promise<void> {
+export async function apply(name: string, includeGlobal = false): Promise<void> {
   try {
-    const res = await applyProfile(name);
-    state.notice = `${res.profile} applied to ${res.repo ?? "no repo"}`;
+    const res = await applyProfile(name, includeGlobal);
+    state.notice = `${res.profile} applied to ${res.repo ?? "no repo"}${includeGlobal ? " with global" : " (project only)"}`;
+    state.error = res.warning ?? "";
   } catch (err) {
     state.error = String(err);
   }
   await loadProfiles();
+}
+
+export function impact(name: string): string {
+  return applyImpact(name);
 }
 
 export async function duplicate(name: string, newName: string): Promise<void> {

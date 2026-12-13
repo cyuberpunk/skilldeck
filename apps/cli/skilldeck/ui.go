@@ -57,6 +57,11 @@ var (
 	stRule  = lipgloss.NewStyle().Foreground(cRule)
 )
 
+// keyPill pairs a key cap with the verb it runs, so hints read the same in a panel.
+func keyPill(key, label string) string {
+	return softPill(key, cText, cKeyBg) + " " + stMuted.Render(label)
+}
+
 // scopeColors answers "is this skill loading, and where".
 //
 //	global  loads in every session of every agent

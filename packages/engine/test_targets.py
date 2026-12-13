@@ -306,9 +306,95 @@ def run_explicit_scope():
         assert not (home / ".claude").exists()
 
 
+def run_import_external_skillmd():
+    """Import skips a real folder whose SKILL.md is owned by another tool."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = (Path(tmp) / "home").resolve()
+        repo = (Path(tmp) / "repo").resolve()
+        repo.mkdir()
+        rule = repo / "rule.md"
+        rule.write_text("tool rule")
+        ext = repo / ".claude/skills/ext"
+        ext.mkdir(parents=True)
+        (ext / "SKILL.md").symlink_to(rule)
+        mk(repo / ".claude/skills/ok")
+
+        items, lines = sm._import_run(home, repo, dry_run=True)
+        rows = {item["name"]: item for item in items}
+        assert rows["ext"]["action"] == "skip", rows["ext"]
+        assert rows["ext"]["reason"] == "external SKILL.md", rows["ext"]
+        assert rows["ok"]["action"] == "would-import", rows["ok"]
+        assert (ext / "SKILL.md").is_symlink(), "the external folder is untouched"
+        assert any("managed outside the library" in line for line in lines), lines
+
+
+def run_import_project_only():
+    """A project import walks the repository roots only."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = (Path(tmp) / "home").resolve()
+        repo = (Path(tmp) / "repo").resolve()
+        repo.mkdir()
+        mk(home / ".claude/skills/global")
+        mk(repo / ".claude/skills/project")
+
+        items, _lines = sm._import_run(home, repo, dry_run=True, project_only=True)
+        names = {item["name"] for item in items}
+        assert names == {"project"}, names
+        assert (home / ".claude/skills/global").is_dir(), "global stays untouched"
+
+
+def run_relink():
+    """Project links move to the library only when the content matches."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = (Path(tmp) / "home").resolve()
+        repo = (Path(tmp) / "repo").resolve()
+        repo.mkdir()
+        source = repo / ".claude/skills/alpha"
+        mk(source)
+        link = repo / ".agents/skills/alpha"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(source)
+
+        # No library copy: leave the link for import.
+        res = sm.relink(home, repo, dry_run=True)
+        assert res["count"] == 0, res
+        assert res["skipped"][0]["reason"] == "no library copy", res
+        assert os.path.realpath(link) == os.path.realpath(source)
+
+        # The library has the same bytes: repoint, but not in a dry run.
+        mk(home / sm.LIBRARY / "alpha")
+        res = sm.relink(home, repo, dry_run=True)
+        assert res["count"] == 1, res
+        assert os.path.realpath(link) == os.path.realpath(source), "dry run writes nothing"
+        res = sm.relink(home, repo)
+        assert res["count"] == 1, res
+        assert os.path.realpath(link) == os.path.realpath(home / sm.LIBRARY / "alpha")
+
+        # A second run reports the link as already in the library.
+        res = sm.relink(home, repo)
+        assert res["count"] == 0, res
+        assert res["skipped"][0]["reason"] == "already in library", res
+
+        # Differing content is a conflict, not an overwrite.
+        beta_src = repo / ".claude/skills/beta"
+        mk(beta_src)
+        (beta_src / "SKILL.md").write_text("project version\n")
+        beta_link = repo / ".agents/skills/beta"
+        beta_link.symlink_to(beta_src)
+        mk(home / sm.LIBRARY / "beta")
+        res = sm.relink(home, repo)
+        assert res["count"] == 0, res
+        assert any(item["name"] == "beta" and item["reason"] == "content differs"
+                   for item in res["skipped"]), res
+        assert os.path.realpath(beta_link) == os.path.realpath(beta_src), "conflict left alone"
+
+
 if __name__ == "__main__":
     run_targets()
     run_roots()
     run_root_scopes()
     run_explicit_scope()
+    run_import_external_skillmd()
+    run_import_project_only()
+    run_relink()
     print("ok: all target tests passed")

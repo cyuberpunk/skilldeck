@@ -855,6 +855,52 @@ def prune_links(home: Path, repo: Path | None = None, root: str | None = None,
             "count": len(removed)}
 
 
+def relink(home: Path, repo: Path, root: str | None = None,
+           dry_run: bool = False) -> dict:
+    """Repoint project links at the library when the content already matches.
+
+    Only symlinks are candidates. A real folder is left for import, a missing
+    target is left for prune-links, and a differing library copy stays a
+    conflict instead of being overwritten.
+    """
+    lib = library_root(home)
+    roots = [(repo / t, t) for t in project_targets(repo, home)]
+    clean = _clean_root(root) if root is not None else None
+    if root is not None:
+        if clean is None:
+            raise SystemExit(f"invalid root: {root}")
+        roots = [(d, rel) for d, rel in roots if rel == clean]
+    relinked, skipped = [], []
+    for d, rel in roots:
+        if not d.is_dir():
+            continue
+        for p in sorted(d.iterdir()):
+            if not p.is_symlink():
+                continue
+            name = p.name
+            target = Path(os.path.realpath(p))
+            if not p.exists():
+                skipped.append({"root": rel, "name": name, "reason": "missing target"})
+                continue
+            src = lib / name
+            if _is_link_to(p, src):
+                skipped.append({"root": rel, "name": name, "reason": "already in library"})
+                continue
+            if not (src / "SKILL.md").is_file():
+                skipped.append({"root": rel, "name": name, "reason": "no library copy"})
+                continue
+            if not _same_skill(target, src):
+                skipped.append({"root": rel, "name": name, "reason": "content differs"})
+                continue
+            relinked.append({"root": rel, "name": name, "from": str(target),
+                             "to": str(src)})
+            if not dry_run:
+                p.unlink()
+                os.symlink(src, p)
+    return {"root": clean, "relinked": relinked, "skipped": skipped,
+            "dryRun": dry_run, "count": len(relinked)}
+
+
 # ---------------------------------------------------------------- manage
 
 ARCHIVE_LIB = ".agents/library/archive"
@@ -2253,7 +2299,8 @@ def _backup_path(home: Path, stamp: str, index: int, name: str) -> Path:
 
 def _import_run(home: Path, repo: Path | None = None,
                 dry_run: bool = False,
-                only: set[str] | None = None) -> tuple[list[dict], list[str]]:
+                only: set[str] | None = None,
+                project_only: bool = False) -> tuple[list[dict], list[str]]:
     """Adopt skills that already sit in agent folders but not in the library.
 
     A skill lives in one place (the library) and every agent folder points at it,
@@ -2267,7 +2314,9 @@ def _import_run(home: Path, repo: Path | None = None,
     if not lib.is_dir():
         lib.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    roots: list[tuple[Path, str, str]] = [(home, t, "global") for t in global_targets(home)]
+    roots: list[tuple[Path, str, str]] = []
+    if not project_only:
+        roots += [(home, t, "global") for t in global_targets(home)]
     if repo:
         roots += [(repo, t, "project") for t in project_targets(repo, home)]
 
@@ -2296,6 +2345,12 @@ def _import_run(home: Path, repo: Path | None = None,
 
             if not SAFE_NAME_RE.match(name):
                 note("skip", f"skip {label}: unsafe name", reason="unsafe name")
+                continue
+            # A tool can own a real folder and point SKILL.md at its own rule
+            # file (Tersio pstack). Moving the folder would break that tool.
+            if p.is_dir() and (p / "SKILL.md").is_symlink():
+                note("skip", f"skip {label}: SKILL.md is a symlink, managed outside the library",
+                     reason="external SKILL.md")
                 continue
             if p.is_symlink():
                 if not p.exists():
@@ -2576,6 +2631,12 @@ def main(argv=None) -> int:
     pl.add_argument("--json", action="store_true", dest="json")
     pl.add_argument("--repo", default=None,
                     help="also walk the project roots of this repository")
+    rl = sub.add_parser("relink")
+    rl.add_argument("--repo", default=".")
+    rl.add_argument("--root", default=None,
+                    help="limit the walk to this known project root")
+    rl.add_argument("--dry-run", action="store_true", dest="dry_run")
+    rl.add_argument("--json", action="store_true", dest="json")
 
     sub.add_parser("serve-mcp")
 
@@ -2604,6 +2665,8 @@ def main(argv=None) -> int:
 
     im = sub.add_parser("import")
     im.add_argument("--repo", default=None)
+    im.add_argument("--project-only", action="store_true", dest="project_only",
+                    help="walk only the repository roots, not the global roots")
     im.add_argument("--only", action="append", default=[], metavar="NAME",
                     help="import only this skill folder; repeatable")
     im.add_argument("--dry-run", action="store_true", dest="dry_run")
@@ -2779,6 +2842,18 @@ def main(argv=None) -> int:
                 print(f"{item['root']}/{item['name']} -> {item['target']}")
             print(f"{'would remove' if res['dryRun'] else 'removed'} "
                   f"{res['count']} dangling link(s)")
+    elif a.cmd == "relink":
+        repo = Path(a.repo).resolve()
+        res = relink(home, repo, a.root, a.dry_run)
+        if a.json:
+            print(json.dumps(res, indent=2))
+        else:
+            for item in res["relinked"]:
+                print(f"{item['root']}/{item['name']} -> {item['to']}")
+            for item in res["skipped"]:
+                print(f"skip {item['root']}/{item['name']}: {item['reason']}")
+            print(f"{'would relink' if res['dryRun'] else 'relinked'} "
+                  f"{res['count']} link(s)")
     elif a.cmd == "serve-mcp":
         return serve_mcp(home)
     elif a.cmd == "config":
@@ -2817,7 +2892,8 @@ def main(argv=None) -> int:
     elif a.cmd == "import":
         only = set(a.only) if a.only else None
         items, lines = _import_run(home, Path(a.repo).resolve() if a.repo else None,
-                                   dry_run=a.dry_run, only=only)
+                                   dry_run=a.dry_run, only=only,
+                                   project_only=a.project_only)
         print(json.dumps(items, indent=2) if a.json else
               ("\n".join(lines) if lines else "nothing to import"))
     elif a.cmd == "repair":
