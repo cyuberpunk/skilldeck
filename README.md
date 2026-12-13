@@ -34,7 +34,7 @@ The desktop app and the TUI read the same engine and the same state.
 
 ### Terminal UI
 
-![skilldeck TUI showing project, global, and pool groups, with the inspector for the selected api-design skill](docs/shots/readme-tui.png)
+![skilldeck TUI in the Rex terminal showing project and global skill groups, with the inspector open on the selected frontend-ui-engineering skill](docs/shots/readme-tui.png)
 
 ## Why skilldeck exists
 
