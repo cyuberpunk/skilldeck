@@ -1,11 +1,25 @@
+<div align="center">
+
 # skilldeck
 
-**One library. Many agents. Only the skills the task needs.**
+**A workspace for AI coding-agent skills, profiles, MCP servers, and session telemetry.**
 
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24+-7AA2F7?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-6EE7B7?style=flat-square&logo=python&logoColor=11141D)](https://www.python.org)
 [![Bubble Tea](https://img.shields.io/badge/TUI-Bubble%20Tea%20%2B%20Lip%20Gloss-C4B5FD?style=flat-square)](https://github.com/charmbracelet/bubbletea)
 [![License: MIT](https://img.shields.io/badge/License-MIT-FCD34D?style=flat-square)](LICENSE)
+
+*Stop paying 20k+ prompt tokens for idle skills and unused MCP tool schemas on every turn.*
+
+[Bahasa Indonesia](README-id.md) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [TUI guide](#the-tui) · [Tutorials](#tutorials) · [CLI](#cli-reference) · [Development](#development)
+
+<br/>
+
+<img src="docs/shots/desktop-skills-dark.png" alt="skilldeck desktop app on the Skills page in dark mode" width="900"/>
+
+</div>
+
+---
 
 skilldeck keeps canonical agent skills in one library, then links only the skills a
 task needs into the folders that DSH, Claude Code, Codex, Cursor, OpenCode, Grok,
@@ -20,17 +34,45 @@ It ships three surfaces over one Python engine:
 The engine is the only writer. The TUI, CLI, and desktop app all call it through a
 subprocess, so a change made in one surface is visible in the others.
 
-[Bahasa Indonesia](README-id.md) · [Quick start](#quick-start) · [Screens](#screens) · [TUI guide](#the-tui) · [Tutorials](#tutorials) · [CLI](#cli-reference) · [Development](#development)
+## Screenshots
 
----
+The desktop app is the main surface. Light and dark use the same layout and tokens.
 
-## Screens
+<table>
+  <tr>
+    <td align="center">
+      <b>Desktop app, light</b><br/>
+      <img src="docs/shots/desktop-skills-light.png" alt="skilldeck desktop app on the Skills page in light mode" width="440"/>
+    </td>
+    <td align="center">
+      <b>Desktop app, dark</b><br/>
+      <img src="docs/shots/desktop-skills-dark.png" alt="skilldeck desktop app on the Skills page in dark mode" width="440"/>
+    </td>
+  </tr>
+</table>
 
-The desktop app and the TUI read the same engine and the same state.
+Three TUI details: scope grouping, collection grouping, and the connect overview.
+
+<table>
+  <tr>
+    <td align="center">
+      <b>TUI, skills grouped by scope</b><br/>
+      <img src="docs/shots/tui-skills-scope.png" alt="skilldeck TUI showing project and global skill groups" width="280"/>
+    </td>
+    <td align="center">
+      <b>TUI, skills grouped by collection</b><br/>
+      <img src="docs/shots/tui-skills-collection.png" alt="skilldeck TUI showing skills grouped by collection" width="280"/>
+    </td>
+    <td align="center">
+      <b>TUI, overview of what is connected</b><br/>
+      <img src="docs/shots/tui-overview-connected.png" alt="skilldeck TUI overview of connected skills and MCP servers" width="280"/>
+    </td>
+  </tr>
+</table>
+
+Full desktop and TUI gallery with all 20 captures: [docs/screenshots.md](docs/screenshots.md).
 
 ### Desktop app
-
-![skilldeck desktop app on the Skills page, grouped by scope, with the duplicate code-review skill selected and the inspector open](docs/shots/readme-desktop-dark.png)
 
 Download the macOS DMG from the [latest release](https://github.com/cyuberpunk/skilldeck/releases/latest). The build is unsigned and Apple Silicon only, so macOS shows a Gatekeeper warning on first launch.
 
@@ -41,10 +83,6 @@ brew install cyuberpunk/tap/skilldeck
 ```
 
 The app looks for the engine at `~/.agents/library/skills/skill-manager-engine/skill_manager.py` and needs Python 3.10 or newer. Without both it reports `engine not found: set SKILLDECK_ENGINE`.
-
-### Terminal UI
-
-![skilldeck TUI in the Rex terminal showing project and global skill groups, with the inspector open on the selected frontend-ui-engineering skill](docs/shots/readme-tui.png)
 
 ## Why skilldeck exists
 

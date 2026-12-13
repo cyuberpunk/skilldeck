@@ -6,7 +6,7 @@ Kelola skill dan server MCP untuk agent coding kamu dari satu tempat. Tanpa buka
 
 <br/>
 
-<img src="docs/shots/skills.png" alt="skilldeck menampilkan skill per scope" width="900"/>
+<img src="docs/shots/desktop-skills-dark.png" alt="skilldeck desktop menampilkan halaman Skills dalam mode gelap" width="900"/>
 
 ## Kenapa skilldeck ada
 

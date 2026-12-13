@@ -1,11 +1,15 @@
 # Screenshot parity
 
 Every approved frame is rendered by the app and captured at 2560 x 1760 from the
-running bundle with `screencapture -l <window id>`, named by frame id.
+running bundle with `screencapture -l <window id>`. Parity captures below are named
+by frame id. Gallery images use friendly names such as `desktop-skills-dark.png`
+and `tui-skills-scope.png`.
 
 Status values: captured (checked against the frame by heading and content),
 needs recapture (the file exists but the capture did not land on the screen, or
 it predates the icon change), pending (not captured yet).
+
+For the user-facing desktop and TUI gallery, see [../screenshots.md](../screenshots.md).
 
 | Screen | Dark frame | Light frame | Dark | Light | Notes |
 |---|---|---|---|---|---|
