@@ -219,8 +219,96 @@ def run_root_scopes():
         assert (home / ".agents/skills/alpha").is_symlink(), "a refused detach leaves the link"
 
 
+def run_explicit_scope():
+    """A shared root writes only the scope the caller named."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = (Path(tmp) / "home").resolve()
+        repo = (Path(tmp) / "repo").resolve()
+        repo.mkdir()
+        mk(home / sm.LIBRARY / "alpha")
+        (home / ".agents/skills").mkdir(parents=True)
+        (repo / ".agents/skills").mkdir(parents=True)
+
+        # .agents/skills exists in both sets. Project scope writes the repo only.
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".agents/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["scope"] == "project", body
+        assert body["actions"] == [f"linked {repo / '.agents/skills/alpha'}"], body
+        assert (repo / ".agents/skills/alpha").is_symlink()
+        assert not (home / ".agents/skills/alpha").exists()
+
+        # Global scope writes the home only and leaves the project twin alone.
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".agents/skills",
+                     "--scope", "global", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["scope"] == "global", body
+        assert body["actions"] == [f"linked {home / '.agents/skills/alpha'}"], body
+        assert (home / ".agents/skills/alpha").is_symlink()
+        assert (repo / ".agents/skills/alpha").is_symlink()
+
+        # Scan keeps both entries instead of collapsing the shared root string.
+        rows = {row["name"]: row for row in sm.scan(home, repo)}
+        targets = rows["alpha"]["targets"]
+        shared = [t for t in targets if t["root"] == ".agents/skills"]
+        assert {(t["scope"], t["kind"]) for t in shared} == {
+            ("global", "link"), ("project", "link")}, targets
+        assert {Path(t["path"]) for t in shared} == {
+            home / ".agents/skills/alpha", repo / ".agents/skills/alpha"}, targets
+
+        # Detach project removes the repo link and leaves the home twin.
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".agents/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["scope"] == "project", body
+        assert not (repo / ".agents/skills/alpha").exists()
+        assert (home / ".agents/skills/alpha").is_symlink()
+
+        # Detach global removes the home link and leaves the repo link alone.
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".agents/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".agents/skills",
+                     "--scope", "global", "--json")
+        assert res.returncode == 0, res.stderr
+        assert not (home / ".agents/skills/alpha").exists()
+        assert (repo / ".agents/skills/alpha").is_symlink()
+
+        # A project link can point outside the library. Off removes the link
+        # itself and leaves the real source folder untouched.
+        source = repo / ".claude/skills/beta"
+        mk(source)
+        link = repo / ".agents/skills/beta"
+        link.symlink_to(source)
+        res = engine(home, "detach", "beta", str(repo), "--root", ".agents/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        body = json.loads(res.stdout)
+        assert body["actions"] == [f"removed {link}"], body
+        assert not link.exists() and not link.is_symlink(), "the link is gone"
+        assert (source / "SKILL.md").is_file(), "the source folder is untouched"
+        assert not (home / sm.LIBRARY / "beta").exists(), "no library copy was made"
+
+        # A root outside the named scope is refused and nothing is written.
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".dsh/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode != 0
+        assert "unknown project root" in (res.stderr + res.stdout)
+        assert not (home / ".dsh/skills/alpha").exists()
+
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".claude/skills",
+                     "--scope", "global", "--json")
+        assert res.returncode != 0
+        assert "unknown global root" in (res.stderr + res.stdout)
+        assert not (home / ".claude").exists()
+
+
 if __name__ == "__main__":
     run_targets()
     run_roots()
     run_root_scopes()
+    run_explicit_scope()
     print("ok: all target tests passed")

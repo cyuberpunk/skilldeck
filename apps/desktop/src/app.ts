@@ -33,6 +33,28 @@ const routes = {
   usage: { load: usage.load, render: usage.render },
 };
 
+// window.confirm is not wired in the Tauri webview, so a destructive button
+// arms itself and only the second click runs it. It disarms after five seconds.
+function confirmed(button: HTMLElement): boolean {
+  if (button.dataset.armed === "true") {
+    button.dataset.armed = "false";
+    button.classList.remove("confirming");
+    button.textContent = button.dataset.label ?? button.textContent;
+    return true;
+  }
+  button.dataset.label = button.textContent ?? "";
+  button.dataset.armed = "true";
+  button.classList.add("confirming");
+  button.textContent = "Confirm";
+  window.setTimeout(() => {
+    if (button.dataset.armed !== "true") return;
+    button.dataset.armed = "false";
+    button.classList.remove("confirming");
+    button.textContent = button.dataset.label ?? "Confirm";
+  }, 5000);
+  return false;
+}
+
 async function loadView(view: View): Promise<void> {
   try {
     await routes[view].load();
@@ -118,6 +140,7 @@ async function boot(): Promise<void> {
   try { await loadProfiles(); } catch (err) { state.notice = (state.notice ? state.notice + " | " : "") + "profiles: " + String(err); }
   await loadView("skills");
   await loadView("mcp");
+  if (mcp.shouldAutoMeasure()) void mcp.measure().then(render);
   await loadView("agents");
   // Versions reach the network when the cache is stale, so it never blocks the first paint.
   try { await loadVersions(); } catch (err) { state.error = String(err); }
@@ -143,7 +166,7 @@ function render(): void {
       <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
       <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b>${state.scope === "global" ? "" : " " + esc(scopeLabel())}<span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">${icon("angle-down", 14)}</span></button>
       ${state.scopeOpen ? popover() : ""}
-      <div class="chrome-right"><button class="pill" data-theme-toggle>${state.theme === "dark" ? "light mode" : "dark mode"}</button><button class="pill" id="reload">reload</button></div>
+      <div class="chrome-right"><button class="pill icon-pill" data-theme-toggle aria-label="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}" title="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}">${state.theme === "dark" ? icon("sun", 14) : icon("moon3", 14)}</button><button class="pill icon-pill" id="reload" aria-label="Reload view" title="Reload view">${icon("refresh", 14)}</button></div>
     </header>
     <div class="body">
       <aside class="rail"><div class="rail-scroll">
@@ -433,7 +456,7 @@ function wire(): void {
   });
   root.querySelectorAll<HTMLElement>("[data-prune]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (!window.confirm("Remove every skill link whose target is gone? Healthy links and real folders are kept.")) return;
+      if (!confirmed(button)) return;
       void skills.pruneBrokenLinks().then(render);
     });
   });
@@ -449,12 +472,21 @@ function wire(): void {
       const action = button.dataset.manage ?? "";
       const name = state.selected.skills;
       if (!name) return;
+      if (action === "off-everywhere") {
+        if (!confirmed(button)) return;
+        void skills.turnOffEverywhere(name).then(render);
+        return;
+      }
       if (action === "disable" || action === "uninstall") {
-        if (!window.confirm(`Archive ${name}? The library copy moves to the archive and its links are removed.`)) return;
+        if (!confirmed(button)) return;
         void skills.disableSkill(name).then(render);
         return;
       }
-      if (action === "adopt") { void skills.adoptRoot(name, button.dataset.root ?? "").then(render); return; }
+      if (action === "adopt") {
+        const scope = button.dataset.rootScope === "project" ? "project" : "global";
+        void skills.adoptRoot(name, button.dataset.root ?? "", scope).then(render);
+        return;
+      }
       if (action === "copy-link") { void skills.copyToRoot(name, "link").then(render); return; }
       if (action === "copy-folder") { void skills.copyToRoot(name, "copy").then(render); return; }
       if (action === "cleanup") { void skills.cleanupRoots(name, true).then(render); return; }
@@ -465,7 +497,7 @@ function wire(): void {
       const name = button.dataset.name ?? "";
       if (!name) return;
       if (button.dataset.archived === "purge") {
-        if (!window.confirm(`Purge ${name}? The archived copy is deleted and cannot be restored.`)) return;
+        if (!confirmed(button)) return;
         void skills.purgeArchived(name).then(render);
         return;
       }
@@ -477,7 +509,18 @@ function wire(): void {
       event.stopPropagation();
       const rootPath = toggle.dataset.linkToggle ?? "";
       const linked = toggle.dataset.on === "true";
-      void skills.toggleLink(state.selected.skills, rootPath, linked, toggle.dataset.link === "true").then(render);
+      const scope = toggle.dataset.linkScope === "project" ? "project" : "global";
+      void skills.toggleLink(state.selected.skills, rootPath, linked, scope).then(render);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-sync]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.sync === "discard") {
+        skills.discardStaged();
+        render();
+        return;
+      }
+      void skills.applyStaged().then(render);
     });
   });
   document.getElementById("open-skill-folder")?.addEventListener("click", () => {

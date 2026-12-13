@@ -163,7 +163,7 @@ skilldeck writes links and config. It does not hot-reload a running agent, becau
 - **Agent coverage from the spec:** all 78 agents in the Agent Skills table, DSH and OMP included. Detection decides which roots receive links, so a skill global-on writes only into agents you actually run.
 - **Profiles that swap the whole global set:** applying a profile replaces the active globals, so yesterday's skills do not leak into today's task.
 - **Always-on whitelist (`!`):** pinned skills and MCP servers survive every profile switch, and refuse accidental disable.
-- **MCP cost visibility:** reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt tokens from recent DSH transcripts (`mcp measure`).
+- **MCP cost visibility:** reads `~/.dsh/storages/mcp_manager.json` and measures exact per-server tool counts and prompt tokens from DSH transcript history, so a disabled server still shows the cost it would add (`mcp measure`).
 - **Session cost preview:** what every agent sends at chat start (catalog lines plus MCP schemas), kept separate from skill bodies that load only on invocation.
 - **Upstream version check:** compares each library skill with the repository it came from, cached six hours.
 - **Installed agents only:** detects from `PATH` plus config directories, reports the manager that owns each binary, and never lists an agent you do not run.
@@ -490,7 +490,7 @@ Applying a profile replaces the active global set: skills not listed stop loadin
 
 A toggle writes \`~/.dsh/storages/mcp_manager.json\`. Restart DSH to apply it, because the running process mounted the old server set.
 
-\`mcp measure\` reads the newest DSH transcript, counts each server's tools, and caches the exact schema cost. Run it after adding or removing a server.
+\`mcp measure\` scans DSH transcript history, counts each server's tools, and caches the exact schema cost per server. A server keeps its cost after it is disabled, and a later session only updates the servers it loaded. Run it after adding or removing a server.
 
 ### Estimated cost per session
 

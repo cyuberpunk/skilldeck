@@ -54,11 +54,14 @@ JSON shapes (stable; the desktop parses these):
     scope: "global" or "project", entry: the path as written, change: "added",
     "removed" or "unchanged" for a duplicate add, path: the agents.json file.
   mcp list --json: array with one object per server, always
-    {name, enabled, transport, tools, tokens, endpoint, toolNames, lastUsed}.
+    {name, enabled, transport, tools, tokens, endpoint, toolNames, measuredAt,
+     lastUsed}.
     endpoint: the stdio command line with its args, or the URL for an http
     server, null when the store records neither, toolNames: up to the first five
-    names in store order, empty when the store records none, lastUsed: the
-    stored last used value, null when the store records none.
+    names, from the store when it records them and otherwise from the last
+    measurement, lastUsed: the stored last used value, null when the store
+    records none, measuredAt: epoch seconds of the session that supplied the
+    cost, null when the server has never been measured.
   usage --json: one object, always
     {window, counts, perRepo, note, skippedFiles, skippedLines, totals, days,
      sessions, topSkills}, plus repo on a --repo read.
@@ -271,7 +274,7 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
         return rows.setdefault(name, {"name": name, "global": [], "project": [],
                                       "pool": False, "archived": False,
                                       "library": False, "bytes": 0,
-                                      "bodyBytes": 0, "links": {},
+                                      "bodyBytes": 0, "links": {}, "targets": [],
                                       "dangling": []})
 
     bodies: dict[str, int] = {}
@@ -309,6 +312,9 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
             if p.is_dir():
                 r["global"].append(t)
                 r["links"][t] = "link" if p.is_symlink() else "dir"
+                r["targets"].append({"root": t, "scope": "global",
+                                     "kind": "link" if p.is_symlink() else "dir",
+                                     "path": str(p)})
                 r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
                 r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
@@ -328,6 +334,9 @@ def scan(home: Path, repo: Path | None = None) -> list[dict]:
                 if p.is_dir() and t not in r["project"]:
                     r["project"].append(t)
                     r["links"][t] = "link" if p.is_symlink() else "dir"
+                    r["targets"].append({"root": t, "scope": "project",
+                                         "kind": "link" if p.is_symlink() else "dir",
+                                         "path": str(p)})
                     r["bytes"] = max(r["bytes"], _skill_desc_bytes(p))
                     r["bodyBytes"] = max(r["bodyBytes"], body_bytes(p))
 
@@ -594,20 +603,33 @@ def _refuse_whitelisted(home: Path, name: str) -> None:
         raise SystemExit(f"refuse: {name} is whitelisted; remove it from the whitelist first")
 
 
-def _root_scope(home: Path, repo: Path, root: str) -> tuple[str, str]:
+def _root_scope(home: Path, repo: Path, root: str,
+                scope: str | None = None) -> tuple[str, str]:
     """Scope and cleaned path for one named --root.
 
-    The union is every global target this home writes plus every project target
-    this repo writes. A root in both sets resolves to global: that is the
-    user-level folder, and its project twin is still reachable without a root.
+    A root can be valid in both sets: .claude/skills is a home folder for a
+    global skill and a repository folder for a project one. Without an explicit
+    scope the old rule still applies, global first, because the TUI and the
+    all-root commands depend on it. The desktop sends --scope for a named root,
+    so its project toggle never writes the home twin.
     """
     clean = _clean_root(root)
     if clean is None:
         raise SystemExit(f"invalid root: {root}")
     globals_ = global_targets(home)
+    projects = project_targets(repo, home)
+    if scope == "global":
+        if clean not in globals_:
+            raise SystemExit(
+                f"unknown global root: {clean}; global roots: {', '.join(globals_)}")
+        return clean, "global"
+    if scope == "project":
+        if clean not in projects:
+            raise SystemExit(
+                f"unknown project root: {clean}; project roots: {', '.join(projects)}")
+        return clean, "project"
     if clean in globals_:
         return clean, "global"
-    projects = project_targets(repo, home)
     if clean in projects:
         return clean, "project"
     raise SystemExit(
@@ -645,15 +667,15 @@ def _remove_link(dst: Path) -> str:
 
 
 def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False,
-           root: str | None = None) -> list[str]:
+           root: str | None = None, scope: str | None = None) -> list[str]:
     validate_name(name, "skill")
     src = library_root(home) / name
     if not src.is_dir():
         raise SystemExit(f"not in library: {src}")
     known = project_targets(repo, home)
     if root is not None:
-        clean, scope = _root_scope(home, repo, root)
-        if scope == "global":
+        clean, found = _root_scope(home, repo, root, scope)
+        if found == "global":
             dst = home / clean / name
             return [f"{_ensure_link(dst, src, tolerate_real)} {dst}"]
         known = [clean]
@@ -664,15 +686,16 @@ def attach(home: Path, name: str, repo: Path, tolerate_real: bool = False,
     return done
 
 
-def detach(home: Path, name: str, repo: Path, root: str | None = None) -> list[str]:
+def detach(home: Path, name: str, repo: Path, root: str | None = None,
+           scope: str | None = None) -> list[str]:
     validate_name(name, "skill")
     src = library_root(home) / name
     done = []
     # Without a root this keeps the old target list exactly; a named root may be
     # a global target in the home or a project target in this repo.
     if root is not None:
-        clean, scope = _root_scope(home, repo, root)
-        if scope == "global":
+        clean, found = _root_scope(home, repo, root, scope)
+        if found == "global":
             _refuse_whitelisted(home, name)
             dst = home / clean / name
             action = _remove_link(dst)
@@ -682,7 +705,9 @@ def detach(home: Path, name: str, repo: Path, root: str | None = None) -> list[s
         known = project_targets(repo)
     for t in known:
         dst = repo / t / name
-        if dst.is_symlink() and (_is_link_to(dst, src) or not dst.exists()):
+        # A symlink is the link itself, so off removes it even when it points
+        # outside the library. A real folder is the skill and is never deleted.
+        if dst.is_symlink():
             dst.unlink()
             done.append(f"removed {dst}")
         elif dst.exists():
@@ -839,10 +864,11 @@ def archive_library(home: Path) -> Path:
     return home / ARCHIVE_LIB
 
 
-def _entry_root(home: Path, repo: Path, root: str) -> tuple[Path, str]:
+def _entry_root(home: Path, repo: Path, root: str,
+                scope: str | None = None) -> tuple[Path, str]:
     """(agent root directory, cleaned relative root) for one named --root."""
-    clean, scope = _root_scope(home, repo, root)
-    return (home if scope == "global" else repo) / clean, clean
+    clean, found = _root_scope(home, repo, root, scope)
+    return (home if found == "global" else repo) / clean, clean
 
 
 def _global_root(home: Path, root: str) -> tuple[Path, str]:
@@ -936,7 +962,8 @@ def _refuse_not_skill(path: Path) -> None:
         raise SystemExit(f"refuse: {skill_md} has no frontmatter")
 
 
-def adopt(home: Path, name: str, repo: Path, root: str) -> dict:
+def adopt(home: Path, name: str, repo: Path, root: str,
+          scope: str | None = None) -> dict:
     """Move a real skill folder from an agent root into the library, then link it.
 
     The library keeps the name: an existing library copy is never overwritten. A
@@ -945,7 +972,7 @@ def adopt(home: Path, name: str, repo: Path, root: str) -> dict:
     either becomes the library copy or stays where it is.
     """
     validate_name(name, "skill")
-    d, rel = _entry_root(home, repo, root)
+    d, rel = _entry_root(home, repo, root, scope)
     dst = d / name
     if dst.is_symlink():
         raise SystemExit(f"refuse: {dst} is already a symlink")
@@ -1171,7 +1198,7 @@ def purge_skill(home: Path, name: str, yes: bool = False) -> dict:
 
 
 def copy_skill(home: Path, name: str, repo: Path, to: str,
-               as_copy: bool = False) -> dict:
+               as_copy: bool = False, scope: str | None = None) -> dict:
     """Link a library skill into another agent root, or copy it as a real folder.
 
     A copy never overwrites: an existing entry is a refusal, and a link refuses a
@@ -1181,7 +1208,7 @@ def copy_skill(home: Path, name: str, repo: Path, to: str,
     src = library_root(home) / name
     if not src.is_dir():
         raise SystemExit(f"not in library: {src}")
-    d, rel = _entry_root(home, repo, to)
+    d, rel = _entry_root(home, repo, to, scope)
     dst = d / name
     if as_copy:
         if dst.exists() or dst.is_symlink():
@@ -1431,45 +1458,38 @@ def mcp_rows(home: Path) -> list[dict]:
                     else s.get("url") or None)
         stored = s.get("toolNames") or []
         names = [str(t.get("name") if isinstance(t, dict) else t) for t in stored]
+        if not names:
+            names = [str(n) for n in c.get("toolNames") or []]
         rows.append({"name": name, "enabled": bool(s.get("enabled")),
                      "transport": s.get("transport"), "tools": c.get("tools"),
                      "tokens": c.get("tokens"), "endpoint": endpoint,
                      "toolNames": [n for n in names if n][:5],
+                     "measuredAt": c.get("at") or c.get("measuredAt"),
                      "lastUsed": s.get("lastUsed")})
     return rows
 
 
-def mcp_measure(home: Path) -> dict:
-    """Measure per-server tool count and schema cost from the newest DSH transcript.
-
-    The engine cannot call MCP tools, so it reads what the harness already wrote:
-    the system message holds ToolArgsMap and ToolOutputMap with one entry per tool.
-    """
-    dsh = home / ".dsh/sessions"
-    if not dsh.is_dir():
-        raise SystemExit(f"no DSH sessions under {dsh}")
-    sessions = sorted(dsh.glob("*/*/session.v4.jsonl.zstd"), key=lambda p: p.stat().st_mtime, reverse=True)
-    text = None
-    for path in sessions[:5]:
-        lines = _transcript_lines(path)
-        if not lines:
+def _system_prompt(lines: list[str]) -> str | None:
+    """Newest system message text in one transcript, or None."""
+    for line in reversed(lines):
+        if '"system/message"' not in line:
             continue
-        for line in reversed(lines):
-            if '"system/message"' not in line:
-                continue
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            content = (r.get("data") or {}).get("message", {}).get("content") or []
-            if content and isinstance(content[0], dict) and content[0].get("text"):
-                text = content[0]["text"]
-                break
-        if text:
-            break
-    if not text:
-        raise SystemExit("no readable system message in recent DSH sessions")
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        content = (record.get("data") or {}).get("message", {}).get("content") or []
+        if content and isinstance(content[0], dict) and content[0].get("text"):
+            return content[0]["text"]
+    return None
 
+
+def _mcp_schema_costs(text: str) -> dict[str, dict]:
+    """Per-server tool count and schema chars from one system message.
+
+    One tool appears twice: once in ToolArgsMap, once in ToolOutputMap. Both
+    segments are real prompt cost, but the count is per distinct name.
+    """
     import re
     args_start = text.find("interface ToolArgsMap")
     out_start = text.find("interface ToolOutputMap")
@@ -1480,11 +1500,9 @@ def mcp_measure(home: Path) -> dict:
     elif out_start >= 0:
         segments.append(text[out_start:])
     else:
-        raise SystemExit("no tool schema sections in the system message")
+        return {}
 
     pattern = re.compile(r'^  "?([A-Za-z0-9_-]+)"?\s*:\s*', re.M)
-    # One tool appears twice: once in ToolArgsMap, once in ToolOutputMap. Both
-    # segments are real prompt cost, but the tool count is per distinct name.
     chars: dict[str, int] = {}
     names: dict[str, set] = {}
     for seg in segments:
@@ -1501,13 +1519,53 @@ def mcp_measure(home: Path) -> dict:
             server = parts[1]
             chars[server] = chars.get(server, 0) + (end - start)
             names.setdefault(server, set()).add(name)
+    return {server: {"tools": len(names[server]), "chars": total,
+                     "tokens": (total + 3) // 4,
+                     "toolNames": sorted(names[server])[:5]}
+            for server, total in chars.items()}
+
+
+def mcp_measure(home: Path) -> dict:
+    """Measure every configured server from any DSH session that loaded it.
+
+    The harness writes the exact tool schemas into its system message, so the
+    engine reads those instead of calling MCP tools itself. History matters:
+    a server disabled now can still be priced from the last session that had
+    it on, and a server missing from the newest session keeps its older cost.
+    """
+    dsh = home / ".dsh/sessions"
+    if not dsh.is_dir():
+        raise SystemExit(f"no DSH sessions under {dsh}")
+    sessions = sorted(dsh.glob("*/*/session.v4.jsonl.zstd"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    if not sessions:
+        raise SystemExit(f"no DSH sessions under {dsh}")
 
     st = load_state(home)
-    servers = {}
-    for server, total in chars.items():
-        servers[server] = {"tools": len(names[server]), "chars": total,
-                           "tokens": (total + 3) // 4}
-    st["mcpCache"] = {"measuredAt": int(time.time()), "servers": servers}
+    cache = st.get("mcpCache") or {}
+    servers = dict(cache.get("servers") or {})
+    scanned_at = int(cache.get("scannedAt") or 0)
+    # The first run has no scannedAt, so it reads all history once. Later runs
+    # read only files touched since the last scan.
+    todo = [p for p in sessions if not scanned_at or p.stat().st_mtime >= scanned_at - 1]
+    newest = scanned_at
+    for path in todo:
+        mtime = int(path.stat().st_mtime)
+        newest = max(newest, mtime)
+        lines = _transcript_lines(path)
+        if not lines:
+            continue
+        text = _system_prompt(lines)
+        if not text:
+            continue
+        for server, cost in _mcp_schema_costs(text).items():
+            previous = servers.get(server) or {}
+            if int(previous.get("at") or 0) >= mtime:
+                continue
+            servers[server] = {**cost, "at": mtime, "source": "session"}
+
+    st["mcpCache"] = {"measuredAt": int(time.time()), "scannedAt": newest,
+                      "servers": servers}
     save_state(home, st)
     return {"measuredAt": st["mcpCache"]["measuredAt"], "servers": servers}
 
@@ -2448,6 +2506,8 @@ def main(argv=None) -> int:
         p.add_argument("repo", nargs="?", default=".")
         p.add_argument("--root", default=None,
                        help="change only this known relative agent root")
+        p.add_argument("--scope", choices=["global", "project"], default=None,
+                       help="resolve a root shared by home and repo explicitly")
         p.add_argument("--json", action="store_true", dest="json")
     g = sub.add_parser("global")
     g.add_argument("name")
@@ -2475,6 +2535,8 @@ def main(argv=None) -> int:
     op.add_argument("repo", nargs="?", default=".")
     op.add_argument("--root", required=True,
                     help="agent root that holds the real folder")
+    op.add_argument("--scope", choices=["global", "project"], default=None,
+                    help="resolve a root shared by home and repo explicitly")
     op.add_argument("--json", action="store_true", dest="json")
     dl = sub.add_parser("delete")
     dl.add_argument("name")
@@ -2489,6 +2551,8 @@ def main(argv=None) -> int:
     cp.add_argument("repo", nargs="?", default=".")
     cp.add_argument("--to", required=True, metavar="ROOT",
                     help="agent root to write the link or copy into")
+    cp.add_argument("--scope", choices=["global", "project"], default=None,
+                    help="resolve the destination root explicitly")
     mode = cp.add_mutually_exclusive_group()
     mode.add_argument("--link", action="store_true", dest="link")
     mode.add_argument("--copy", action="store_true", dest="copy")
@@ -2625,12 +2689,12 @@ def main(argv=None) -> int:
     elif a.cmd in ("attach", "detach"):
         repo = Path(a.repo).resolve()
         fn = attach if a.cmd == "attach" else detach
-        done = fn(home, a.name, repo, root=a.root)
+        done = fn(home, a.name, repo, root=a.root, scope=a.scope)
         if a.json:
             # root and scope are null for the all-root mode, so the app can tell
             # which change it asked for without parsing the action lines.
             root = _clean_root(a.root) if a.root is not None else None
-            scope = _root_scope(home, repo, a.root)[1] if root is not None else None
+            scope = _root_scope(home, repo, a.root, a.scope)[1] if root is not None else None
             print(json.dumps({"name": a.name, "root": root, "scope": scope,
                               "actions": done}, indent=2))
         else:
@@ -2658,7 +2722,7 @@ def main(argv=None) -> int:
             for p in res["skipped"]:
                 print(f"skip real dir {p}")
     elif a.cmd == "adopt":
-        res = adopt(home, a.name, Path(a.repo).resolve(), a.root)
+        res = adopt(home, a.name, Path(a.repo).resolve(), a.root, a.scope)
         if a.json:
             print(json.dumps(res, indent=2))
         else:
@@ -2688,7 +2752,8 @@ def main(argv=None) -> int:
         if res["dryRun"]:
             raise SystemExit(1)
     elif a.cmd == "copy":
-        res = copy_skill(home, a.name, Path(a.repo).resolve(), a.to, a.copy)
+        res = copy_skill(home, a.name, Path(a.repo).resolve(), a.to, a.copy,
+                         a.scope)
         print(json.dumps(res, indent=2) if a.json
               else f"{res['action']} {res['root']}/{a.name}")
     elif a.cmd == "cleanup":

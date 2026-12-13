@@ -2,6 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type View = "skills" | "favourites" | "profiles" | "profile-edit" | "import" | "add-source" | "paths" | "access" | "onboarding" | "mcp" | "agents" | "versions" | "usage";
 
+export type LinkScope = "global" | "project";
+
+export type LinkTarget = {
+  root: string;
+  scope: LinkScope;
+  kind: "link" | "dir";
+  path: string;
+};
+
 export type Skill = {
   name: string;
   scope: string;
@@ -16,6 +25,7 @@ export type Skill = {
   source: string;
   bodyBytes: number;
   links: Record<string, string>;
+  targets?: LinkTarget[];
 };
 
 export type McpServer = {
@@ -26,6 +36,7 @@ export type McpServer = {
   tokens: number | null;
   endpoint: string | null;
   toolNames: string[];
+  measuredAt: number | null;
   lastUsed: number | null;
 };
 
@@ -363,11 +374,10 @@ export async function addSource(source: string, dryRun: boolean, only?: string[]
   return JSON.parse(await engine(args)) as AddResult;
 }
 
-export type LinkResult = { name: string; root: string | null; actions: string[] };
+export type LinkResult = { name: string; root: string | null; scope?: LinkScope | null; actions: string[] };
 
-export async function attachSkill(name: string, root?: string): Promise<LinkResult> {
-  const args = ["attach", name, ".", "--json"];
-  if (root) args.push("--root", root);
+export async function attachSkill(name: string, root: string, scope: LinkScope, repo = "."): Promise<LinkResult> {
+  const args = ["attach", name, repo, "--json", "--root", root, "--scope", scope];
   return JSON.parse(await engine(args)) as LinkResult;
 }
 
@@ -379,9 +389,10 @@ export type ArchivedSkill = { name: string; path: string; roots: string[]; when:
 export type PruneResult = { root: string | null; removed: { root: string; name: string; target: string }[]; dryRun: boolean; count: number };
 
 /** Remove skill links whose target is gone. Nothing else is touched. */
-export async function pruneLinks(root?: string, dryRun = false): Promise<PruneResult> {
+export async function pruneLinks(root?: string, dryRun = false, repo?: string): Promise<PruneResult> {
   const args = ["prune-links", "--json"];
   if (root) args.push("--root", root);
+  if (repo) args.push("--repo", repo);
   if (dryRun) args.push("--dry-run");
   return JSON.parse(await engine(args)) as PruneResult;
 }
@@ -391,8 +402,10 @@ export async function loadArchived(): Promise<void> {
 }
 
 /** Adopt a real agent folder into the library and leave a symlink behind. */
-export async function adoptFolder(name: string, root: string, repo = "."): Promise<ManageResult> {
-  return JSON.parse(await engine(["adopt", name, repo, "--root", root, "--json"])) as ManageResult;
+export async function adoptFolder(name: string, root: string, repo = ".", scope?: LinkScope): Promise<ManageResult> {
+  const args = ["adopt", name, repo, "--root", root, "--json"];
+  if (scope) args.push("--scope", scope);
+  return JSON.parse(await engine(args)) as ManageResult;
 }
 
 /** Disable: library copy to the archive, links removed. */
@@ -424,14 +437,16 @@ export async function deleteSkill(name: string, yes = false): Promise<ManageResu
 }
 
 /** Copy a skill into another root as a symlink or as a real folder. */
-export async function copySkill(name: string, to: string, mode: "link" | "copy", repo = "."): Promise<ManageResult> {
-  return JSON.parse(await engine(["copy", name, repo, "--to", to, mode === "copy" ? "--copy" : "--link", "--json"])) as ManageResult;
+export async function copySkill(name: string, to: string, mode: "link" | "copy", repo = ".", scope?: LinkScope): Promise<ManageResult> {
+  const args = ["copy", name, repo, "--to", to, mode === "copy" ? "--copy" : "--link", "--json"];
+  if (scope) args.push("--scope", scope);
+  return JSON.parse(await engine(args)) as ManageResult;
 }
 
 /** Move: the new root is created first, the old one is detached after. */
 export async function moveSkill(name: string, from: string, to: string, repo = "."): Promise<ManageResult> {
   await copySkill(name, to, "link", repo);
-  const detached = await detachSkill(name, from);
+  const detached = await detachSkill(name, from, "global", repo);
   return { name, root: from, action: detached.actions[0] ?? "moved" };
 }
 
@@ -442,9 +457,8 @@ export async function cleanupSkill(name: string, keep: string, repo = ".", dryRu
   return JSON.parse(await engine(args)) as CleanupResult;
 }
 
-export async function detachSkill(name: string, root?: string): Promise<LinkResult> {
-  const args = ["detach", name, ".", "--json"];
-  if (root) args.push("--root", root);
+export async function detachSkill(name: string, root: string, scope: LinkScope, repo = "."): Promise<LinkResult> {
+  const args = ["detach", name, repo, "--json", "--root", root, "--scope", scope];
   return JSON.parse(await engine(args)) as LinkResult;
 }
 
