@@ -316,8 +316,20 @@ sumber kebenaran. Tidak ada tool yang menghapus skill.
 ## Aplikasi desktop
 
 `apps/desktop` adalah shell Tauri 2 dengan frontend TypeScript biasa, dan engine
-Python tetap satu-satunya penulis. Untuk sekarang hanya macOS, belum
-ditandatangani, dan belum ada installer.
+Python tetap satu-satunya penulis. Untuk sekarang hanya macOS dan Apple Silicon.
+DMG tersedia di [rilis terbaru](https://github.com/cyuberpunk/skilldeck/releases/latest),
+build ini unsigned dan belum dinotarisasi, jadi macOS menampilkan peringatan
+Gatekeeper saat pertama dibuka.
+
+App tidak membawa engine atau Python. Engine tetap milik CLI. Pasang CLI dulu:
+
+```bash
+brew install cyuberpunk/tap/skilldeck
+```
+
+App mencari engine di `~/.agents/library/skills/skill-manager-engine/skill_manager.py`
+dan butuh Python 3.10 atau lebih baru. Tanpa itu, app melaporkan
+`engine not found: set SKILLDECK_ENGINE`.
 
 ```bash
 pnpm install --ignore-scripts

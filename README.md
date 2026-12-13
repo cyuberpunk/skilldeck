@@ -32,6 +32,16 @@ The desktop app and the TUI read the same engine and the same state.
 
 ![skilldeck desktop app on the Skills page, grouped by scope, with the duplicate code-review skill selected and the inspector open](docs/shots/readme-desktop-dark.png)
 
+Download the macOS DMG from the [latest release](https://github.com/cyuberpunk/skilldeck/releases/latest). The build is unsigned and Apple Silicon only, so macOS shows a Gatekeeper warning on first launch.
+
+The app does not bundle the engine or a Python runtime. It is a window over the same engine the CLI installs. Install the CLI first:
+
+```bash
+brew install cyuberpunk/tap/skilldeck
+```
+
+The app looks for the engine at `~/.agents/library/skills/skill-manager-engine/skill_manager.py` and needs Python 3.10 or newer. Without both it reports `engine not found: set SKILLDECK_ENGINE`.
+
 ### Terminal UI
 
 ![skilldeck TUI in the Rex terminal showing project and global skill groups, with the inspector open on the selected frontend-ui-engineering skill](docs/shots/readme-tui.png)
