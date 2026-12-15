@@ -83,6 +83,51 @@ func TestMCPToggleArmsConfirm(t *testing.T) {
 	}
 }
 
+func TestMCPReadOnlyRowRefusesToggle(t *testing.T) {
+	m := sample()
+	m.v = vMCP
+	m.mcp = []MCPRow{{
+		ID: "claude:caveman", Name: "caveman", Agent: "claude", AgentName: "Claude Code",
+		Writable: false, ConfigLabel: "~/.claude.json", Enabled: true,
+	}}
+	mm, _ := m.Update(key(" "))
+	got := mm.(model)
+	if got.confirm != "" {
+		t.Fatalf("read-only server must not arm a toggle, got %q", got.confirm)
+	}
+	if !strings.Contains(got.msg, "read-only") {
+		t.Fatalf("read-only refusal should explain itself, got %q", got.msg)
+	}
+	mm, _ = got.Update(key("!"))
+	got = mm.(model)
+	if got.confirm != "" || !strings.Contains(got.msg, "always-on covers DSH") {
+		t.Fatalf("whitelist must stay DSH-only, got confirm %q msg %q", got.confirm, got.msg)
+	}
+}
+
+func TestMCPViewShowsAgentsAndDSHOnlyCost(t *testing.T) {
+	m := sample()
+	m.width, m.height = 150, 40
+	m.v = vMCP
+	tools, tokens := 4, int64(1800)
+	m.mcp = []MCPRow{
+		{ID: "ds", Name: "ds", Agent: "dsh", AgentName: "DSH", Writable: true,
+			ConfigLabel: "~/.dsh/storages/mcp_manager.json", Enabled: true, Tools: &tools, Tokens: &tokens},
+		{ID: "claude:caveman", Name: "caveman", Agent: "claude", AgentName: "Claude Code",
+			Writable: false, ConfigLabel: "~/.claude.json", Enabled: true},
+	}
+	out := m.View()
+	for _, want := range []string{"Claude Code", "switchable", "read-only", "DSH sessions only"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("MCP view missing %q:\n%s", want, out)
+		}
+	}
+	body := m.overviewBudget(34, 20)
+	if !strings.Contains(body, "DSH MCP SCHEMAS") || !strings.Contains(body, "1/1 on") {
+		t.Fatalf("schema cost should count DSH rows only:\n%s", body)
+	}
+}
+
 func TestProfileEnterAppliesToProjectOnly(t *testing.T) {
 	m := sample()
 	m.v = vProfiles

@@ -116,7 +116,7 @@ function inspector(): string {
 export function render(): string {
   const empty = data.global.length === 0 && data.project.length === 0 && data.problems.length === 0;
   const blank = `<div class="empty">No custom paths yet. The config file does not exist until the first save, which creates it with mode 0600.</div>`;
-  const toolbar = `<div class="toolbar"><h1>Custom paths</h1><span class="counts"><b>${data.global.length} global</b> · ${data.project.length} project</span><span class="spacer"></span><button class="pill" id="show-config">Show config</button></div>`;
+  const toolbar = `<div class="toolbar"><button class="pill" data-back="agents">← Agents</button><h1>Custom paths</h1><span class="counts"><b>${data.global.length} global</b> · ${data.project.length} project</span><span class="spacer"></span><button class="pill" id="show-config">Show config</button></div>`;
   return `${toolbar}
     <div class="list"><div class="rows">${empty ? blank : ""}${group("global")}${group("project")}${ignored()}</div></div>
     ${inspector()}`;

@@ -75,7 +75,7 @@ function detail(profile: Profile): string {
       <p class="hint">Dates are not recorded by the engine yet, so this screen shows content only.</p>
       <div class="spacer"></div>
       <div class="insp-actions">
-        <button class="pill" id="edit-profile" data-name="${esc(profile.name)}" style="justify-content:center">Edit</button>
+        <button class="pill" id="edit-profile" data-name="${esc(profile.name)}" data-tone="brand" style="justify-content:center">Edit</button>
         <button class="pill" id="detail-apply" data-name="${esc(profile.name)}" style="justify-content:center">Apply to project</button>
         <button class="pill" id="detail-apply-global" data-name="${esc(profile.name)}" style="justify-content:center">Apply with global</button>
       </div>
@@ -118,7 +118,7 @@ export function render(): string {
     ${selected.mcp.length > 0 ? `${label("mcp")}${rows(selected.mcp, "server")}` : ""}
     <p class="hint">Apply to project writes the project list and leaves global untouched. Apply with global also replaces the global on-list, so skills not in this profile turn off. Library skills are never deleted.</p>
     <div class="insp-actions">
-      <button class="pill" id="edit-profile" data-name="${esc(selected.name)}" style="justify-content:center">Edit</button>
+      <button class="pill" id="edit-profile" data-name="${esc(selected.name)}" data-tone="brand" style="justify-content:center">Edit</button>
       <button class="pill" id="apply-profile" data-name="${esc(selected.name)}" style="justify-content:center">Apply to project</button>
       <button class="pill" id="apply-profile-global" data-name="${esc(selected.name)}" style="justify-content:center">Apply with global</button>
       <button class="pill" id="duplicate-profile" data-name="${esc(selected.name)}" style="justify-content:center">Duplicate</button>
@@ -136,6 +136,12 @@ export function render(): string {
     </div>
     <div class="list">${tableHead("phead", ["profile", "description", "skills", "mcp"])}<div class="rows">${state.profiles.length === 0 ? emptyBlock("No profiles yet.", "Save one from the editor, or duplicate an existing profile.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
+}
+
+export function visibleNames(): string[] {
+  const applied = state.profiles.find((p) => p.name === state.activeProfile);
+  const rest = state.profiles.filter((p) => p.name !== state.activeProfile);
+  return [...(applied ? [applied.name] : []), ...rest.map((p) => p.name)];
 }
 
 export async function apply(name: string, includeGlobal = false): Promise<void> {

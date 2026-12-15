@@ -124,7 +124,11 @@ def run_list_shape():
         rows = json.loads(res.stdout)
         assert rows == [{"name": "srv", "enabled": True, "transport": "stdio",
                          "tools": None, "tokens": None, "endpoint": None,
-                         "toolNames": [], "measuredAt": None, "lastUsed": None}], rows
+                         "toolNames": [], "measuredAt": None, "lastUsed": None,
+                         "id": "srv", "agent": "dsh", "agentName": "DSH",
+                         "writable": True, "scope": "global",
+                         "configPath": str(home / sm.MCP_STORE),
+                         "configLabel": "~/.dsh/storages/mcp_manager.json"}], rows
 
         missing = cli(home, "on", "nope", "--json")
         assert missing.returncode != 0, missing.stdout
@@ -153,7 +157,11 @@ def run_list_details():
         assert list(rows) == ["bare", "http", "objects", "stdio", "used"], list(rows)
 
         assert set(rows["stdio"]) == {"name", "enabled", "transport", "tools", "tokens",
-                                      "endpoint", "toolNames", "measuredAt", "lastUsed"}, rows["stdio"]
+                                      "endpoint", "toolNames", "measuredAt", "lastUsed",
+                                      "id", "agent", "agentName", "writable", "scope",
+                                      "configPath", "configLabel"}, rows["stdio"]
+        assert rows["stdio"]["id"] == "stdio" and rows["stdio"]["agent"] == "dsh"
+        assert rows["stdio"]["writable"] is True, rows["stdio"]
         assert rows["stdio"]["endpoint"] == "/usr/bin/mcp serve --port 1", rows["stdio"]
         assert rows["http"]["endpoint"] == "https://example.test/mcp", rows["http"]
         assert rows["bare"]["endpoint"] is None, rows["bare"]
@@ -208,6 +216,35 @@ def run_measure_history():
         assert rows["Beta"]["measuredAt"] == 1700000200, rows["Beta"]
 
 
+def run_measure_multiblock_and_last_used():
+    """Multi-block system messages and ptc tool calls populate schema cost and lastUsed."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        write_servers(home, {"designmd": {"enabled": True, "transport": "streamable-http"}})
+        schema = ('interface ToolArgsMap\n  "mcp__designmd__get_design": {"type": "object"}\n'
+                  'interface ToolOutputMap\n  "mcp__designmd__get_design": {"type": "object"}\n')
+        sys_rec = {"type": "system/message",
+                   "data": {"message": {"content": [
+                       {"type": "text", "text": "You are an AI agent."},
+                       {"type": "text", "text": schema},
+                   ]}}}
+        call_rec = {"type": "tool/ptc-dispatch", "time": 1700000555123,
+                    "data": {"name": "mcp__designmd__get_design"}}
+        path = home / ".dsh/sessions/repo/s1/session.v4.jsonl.zstd"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        plain = path.with_suffix("").with_suffix(".jsonl")
+        plain.write_text(json.dumps(sys_rec) + "\n" + json.dumps(call_rec) + "\n")
+        subprocess.run(["zstd", "-q", "-f", str(plain), "-o", str(path)], check=True)
+        plain.unlink()
+        os.utime(path, (1700000600, 1700000600))
+
+        sm.mcp_measure(home)
+        rows = {r["name"]: r for r in sm.mcp_rows(home)}
+        assert rows["designmd"]["tools"] == 1, rows["designmd"]
+        assert rows["designmd"]["tokens"] is not None and rows["designmd"]["tokens"] > 0, rows["designmd"]
+        assert rows["designmd"]["lastUsed"] == 1700000555, rows["designmd"]
+
+
 if __name__ == "__main__":
     run_toggle_result()
     run_note_text()
@@ -215,4 +252,5 @@ if __name__ == "__main__":
     run_list_shape()
     run_list_details()
     run_measure_history()
+    run_measure_multiblock_and_last_used()
     print("ok: all mcp toggle tests passed")

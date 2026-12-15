@@ -16,6 +16,19 @@ export async function load(): Promise<void> {
   await loadVersions();
 }
 
+export async function refresh(): Promise<void> {
+  try {
+    await loadVersions(true);
+    const outdated = state.versions?.counts.outdated ?? 0;
+    state.notice = outdated
+      ? `checked upstream: ${outdated} ${outdated === 1 ? "update" : "updates"} available`
+      : "checked upstream: everything is up to date";
+    state.error = "";
+  } catch (err) {
+    state.error = String(err);
+  }
+}
+
 export async function previewUpdate(name: string): Promise<void> {
   try {
     preview = await versionUpdate(name, true);
@@ -28,6 +41,7 @@ export async function applyUpdate(name: string): Promise<void> {
   try {
     const res = await versionUpdate(name, false);
     preview = res.updated ? null : res;
+    state.notice = res.updated ? `updated ${name}` : `nothing to update for ${name}`;
   } catch (err) {
     state.error = String(err);
   }
@@ -37,6 +51,7 @@ export async function applyUpdate(name: string): Promise<void> {
 export async function pin(name: string): Promise<void> {
   try {
     await versionPin(name, false);
+    state.notice = `pinned ${name} at upstream head`;
   } catch (err) {
     state.error = String(err);
   }
@@ -70,7 +85,7 @@ export function render(): string {
   const selected = items.find(([name]) => name === state.selected.versions);
   const counts = data?.counts ?? {};
   const body = groups(items).map((bucket) => {
-    const head = `<div class="section"><span class="path">${esc(bucket.title)}</span><span class="meta">${bucket.items.length} skills</span></div>`;
+    const head = `<div class="section"><span class="path">${esc(bucket.title)}</span><span class="meta">${bucket.items.length} ${bucket.items.length === 1 ? "skill" : "skills"}</span></div>`;
     const rows = bucket.items.map(([name, item]) => tableRow("ver", [
       `<span class="vname">${esc(name)}</span>`,
       `<span class="src">${esc(item.source ?? "local")}</span>`,
@@ -81,13 +96,17 @@ export function render(): string {
   }).join("");
 
   const diff = preview && selected && preview.name === selected[0] ? preview : null;
+  const isLocalOnly = selected ? selected[1].status === "local-only" : false;
+  const isPinned = selected ? selected[1].status === "pinned" : false;
   const actions = selected
-    ? `<div class="insp-actions">
-        ${diff
-          ? `<button class="pill" id="apply-update" data-name="${esc(selected[0])}" style="justify-content:center">Apply update (${diff.changed.length} files)</button>`
-          : `<button class="pill" id="preview-update" data-name="${esc(selected[0])}" style="justify-content:center">Preview update</button>`}
-        <button class="pill" id="pin-version" data-name="${esc(selected[0])}" style="justify-content:center">Pin at head</button>
-      </div>`
+    ? (isLocalOnly
+      ? '<p class="hint">Local skill with no upstream repository.</p>'
+      : `<div class="insp-actions">
+          ${diff
+            ? `<button class="pill" id="apply-update" data-name="${esc(selected[0])}" style="justify-content:center">Apply update (${diff.changed.length} ${diff.changed.length === 1 ? "file" : "files"})</button>`
+            : `<button class="pill" id="preview-update" data-name="${esc(selected[0])}" style="justify-content:center">Preview update</button>`}
+          ${isPinned ? "" : `<button class="pill" id="pin-version" data-name="${esc(selected[0])}" style="justify-content:center">Pin at head</button>`}
+        </div>`)
     : "";
 
   const insp = selected ? `
@@ -110,7 +129,7 @@ export function render(): string {
     ${actions}`
     : `<p class="hint">Select a skill to inspect it.</p>`;
 
-  return `<div class="toolbar"><h1>Versions</h1><span class="counts"><b>${counts.outdated ?? 0} updates</b> · ${items.length} sources</span></div>
+  return `<div class="toolbar"><h1>Versions</h1><span class="counts"><b>${counts.outdated ?? 0} updates</b> · ${items.length} sources</span><span class="spacer"></span><button class="pill" id="versions-refresh">Check now</button></div>
     <div class="stats">
       <div class="stat"><span class="label">updates</span><span class="value">${counts.outdated ?? 0}</span><span class="hint">available now</span></div>
       <div class="stat"><span class="label">up to date</span><span class="value">${counts.current ?? 0}</span><span class="hint">matches upstream</span></div>
@@ -119,4 +138,9 @@ export function render(): string {
     </div>
     <div class="list">${tableHead("ver-head", ["skill", "source", "change", "state"])}<div class="rows">${items.length === 0 ? emptyBlock("No sources tracked yet.", "Install a skill from a repository, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
+}
+
+export function visibleNames(): string[] {
+  const items = state.versions ? Object.entries(state.versions.items) : [];
+  return groups(items).flatMap((bucket) => bucket.items.map(([name]) => name));
 }

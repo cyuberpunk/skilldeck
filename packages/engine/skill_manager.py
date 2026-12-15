@@ -55,7 +55,13 @@ JSON shapes (stable; the desktop parses these):
     "removed" or "unchanged" for a duplicate add, path: the agents.json file.
   mcp list --json: array with one object per server, always
     {name, enabled, transport, tools, tokens, endpoint, toolNames, measuredAt,
-     lastUsed}.
+     lastUsed, id, agent, agentName, writable, scope, configPath, configLabel}.
+    Rows cover every agent user config found on the machine. DSH rows carry
+    measured schema data; other agents are read-only and keep tools, tokens,
+    toolNames, measuredAt and lastUsed null or empty. id is unique for selection,
+    agent is the key from agents --json, writable is true only for DSH, and
+    configPath / configLabel name the file the row was read from. scope is
+    always "global" in this release.
     endpoint: the stdio command line with its args, or the URL for an http
     server, null when the store records neither, toolNames: up to the first five
     names, from the store when it records them and otherwise from the last
@@ -618,13 +624,16 @@ def _root_scope(home: Path, repo: Path, root: str,
         raise SystemExit(f"invalid root: {root}")
     globals_ = global_targets(home)
     projects = project_targets(repo, home)
+    reg = _registry()
+    all_globals = list(dict.fromkeys(globals_ + [row[3] for row in reg.AGENTS if row[3]]))
+    all_projects = list(dict.fromkeys(projects + PROJECT_TARGETS + [row[2] for row in reg.AGENTS if row[2]]))
     if scope == "global":
-        if clean not in globals_:
+        if clean not in all_globals:
             raise SystemExit(
                 f"unknown global root: {clean}; global roots: {', '.join(globals_)}")
         return clean, "global"
     if scope == "project":
-        if clean not in projects:
+        if clean not in all_projects:
             raise SystemExit(
                 f"unknown project root: {clean}; project roots: {', '.join(projects)}")
         return clean, "project"
@@ -1486,32 +1495,40 @@ def mcp_store(home: Path) -> Path:
 
 
 def mcp_rows(home: Path) -> list[dict]:
+    rows: list[dict] = []
     p = mcp_store(home)
-    if not p.is_file():
-        return []
-    try:
-        d = json.loads(p.read_text())
-    except ValueError:
-        return []
-    servers = d.get("tables", {}).get("servers", {})
-    cache = load_state(home).get("mcpCache", {}).get("servers", {})
-    rows = []
-    for name in sorted(servers):
-        s = servers[name]
-        c = cache.get(name, {})
-        cmd = s.get("command")
-        endpoint = (" ".join([str(cmd)] + [str(a) for a in s.get("args") or []]) if cmd
-                    else s.get("url") or None)
-        stored = s.get("toolNames") or []
-        names = [str(t.get("name") if isinstance(t, dict) else t) for t in stored]
-        if not names:
-            names = [str(n) for n in c.get("toolNames") or []]
-        rows.append({"name": name, "enabled": bool(s.get("enabled")),
-                     "transport": s.get("transport"), "tools": c.get("tools"),
-                     "tokens": c.get("tokens"), "endpoint": endpoint,
-                     "toolNames": [n for n in names if n][:5],
-                     "measuredAt": c.get("at") or c.get("measuredAt"),
-                     "lastUsed": s.get("lastUsed")})
+    if p.is_file():
+        try:
+            d = json.loads(p.read_text())
+        except ValueError:
+            d = {}
+        servers = d.get("tables", {}).get("servers", {})
+        cache = load_state(home).get("mcpCache", {}).get("servers", {})
+        try:
+            label = "~/" + str(p.relative_to(home))
+        except ValueError:
+            label = str(p)
+        for name in sorted(servers):
+            s = servers[name]
+            c = cache.get(name, {})
+            cmd = s.get("command")
+            endpoint = (" ".join([str(cmd)] + [str(a) for a in s.get("args") or []]) if cmd
+                        else s.get("url") or None)
+            stored = s.get("toolNames") or []
+            names = [str(t.get("name") if isinstance(t, dict) else t) for t in stored]
+            if not names:
+                names = [str(n) for n in c.get("toolNames") or []]
+            rows.append({"name": name, "enabled": bool(s.get("enabled")),
+                         "transport": s.get("transport"), "tools": c.get("tools"),
+                         "tokens": c.get("tokens"), "endpoint": endpoint,
+                         "toolNames": [n for n in names if n][:5],
+                         "measuredAt": c.get("at") or c.get("measuredAt"),
+                         "lastUsed": s.get("lastUsed") or c.get("lastUsed"),
+                         "id": name, "agent": "dsh", "agentName": "DSH",
+                         "writable": True, "scope": "global",
+                         "configPath": str(p), "configLabel": label})
+    import mcp_inventory
+    rows.extend(mcp_inventory.rows(home))
     return rows
 
 
@@ -1525,9 +1542,42 @@ def _system_prompt(lines: list[str]) -> str | None:
         except ValueError:
             continue
         content = (record.get("data") or {}).get("message", {}).get("content") or []
-        if content and isinstance(content[0], dict) and content[0].get("text"):
-            return content[0]["text"]
+        parts = [block["text"] for block in content
+                 if isinstance(block, dict) and isinstance(block.get("text"), str) and block["text"]]
+        if parts:
+            return "\n".join(parts)
     return None
+
+
+def _mcp_last_used(lines: list[str], fallback_mtime: int) -> dict[str, int]:
+    """Latest call timestamp (unix seconds) per MCP server in one transcript."""
+    used: dict[str, int] = {}
+    for line in lines:
+        if "mcp__" not in line:
+            continue
+        if '"tool/ptc-dispatch"' not in line and '"tool/call"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if record.get("type") not in ("tool/ptc-dispatch", "tool/call"):
+            continue
+        name = (record.get("data") or {}).get("name") or ""
+        if not isinstance(name, str) or not name.startswith("mcp__"):
+            continue
+        parts = name.split("__")
+        if len(parts) < 2 or not parts[1]:
+            continue
+        stamp = record.get("time")
+        if isinstance(stamp, (int, float)) and stamp > 0:
+            ts = int(stamp // 1000) if stamp > 10**11 else int(stamp)
+        else:
+            ts = fallback_mtime
+        server = parts[1]
+        if ts > used.get(server, 0):
+            used[server] = ts
+    return used
 
 
 def _mcp_schema_costs(text: str) -> dict[str, dict]:
@@ -1590,7 +1640,10 @@ def mcp_measure(home: Path) -> dict:
     st = load_state(home)
     cache = st.get("mcpCache") or {}
     servers = dict(cache.get("servers") or {})
-    scanned_at = int(cache.get("scannedAt") or 0)
+    # Bump cacheVersion when the parser widens what it reads, so one rescan
+    # backfills sessions already stamped by an older parser.
+    cache_version = 2
+    scanned_at = int(cache.get("scannedAt") or 0) if cache.get("cacheVersion") == cache_version else 0
     # The first run has no scannedAt, so it reads all history once. Later runs
     # read only files touched since the last scan.
     todo = [p for p in sessions if not scanned_at or p.stat().st_mtime >= scanned_at - 1]
@@ -1602,15 +1655,21 @@ def mcp_measure(home: Path) -> dict:
         if not lines:
             continue
         text = _system_prompt(lines)
-        if not text:
-            continue
-        for server, cost in _mcp_schema_costs(text).items():
+        if text:
+            for server, cost in _mcp_schema_costs(text).items():
+                previous = servers.get(server) or {}
+                if int(previous.get("at") or 0) < mtime:
+                    entry = {**cost, "at": mtime, "source": "session"}
+                    if previous.get("lastUsed"):
+                        entry["lastUsed"] = previous["lastUsed"]
+                    servers[server] = entry
+        for server, ts in _mcp_last_used(lines, mtime).items():
             previous = servers.get(server) or {}
-            if int(previous.get("at") or 0) >= mtime:
-                continue
-            servers[server] = {**cost, "at": mtime, "source": "session"}
+            if ts > int(previous.get("lastUsed") or 0):
+                servers[server] = {**previous, "lastUsed": ts}
 
-    st["mcpCache"] = {"measuredAt": int(time.time()), "scannedAt": newest,
+    st["mcpCache"] = {"cacheVersion": cache_version,
+                      "measuredAt": int(time.time()), "scannedAt": newest,
                       "servers": servers}
     save_state(home, st)
     return {"measuredAt": st["mcpCache"]["measuredAt"], "servers": servers}
@@ -3069,7 +3128,9 @@ def main(argv=None) -> int:
                 for r in rows:
                     tok = f"{r['tokens']:,} tok" if r.get("tokens") else "-"
                     tools = r.get("tools") if r.get("tools") is not None else "?"
-                    print(f"  {'on ' if r['enabled'] else 'off'} {r['name']:<28} tools={tools:<3} {tok}")
+                    agent = r.get("agentName") or "DSH"
+                    mode = "" if r.get("writable", True) else " read-only"
+                    print(f"  {'on ' if r['enabled'] else 'off'} {agent:<18} {r['name']:<28} tools={tools:<3} {tok}{mode}")
         else:
             if not a.name:
                 raise SystemExit("mcp on|off needs a server name")

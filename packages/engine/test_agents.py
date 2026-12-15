@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -72,6 +73,20 @@ def run_agents():
         assert ag.manager_of("") == ""
         home_bin = str(Path.home() / ".opencode/bin/opencode")
         assert ag.manager_of(home_bin) == "local", ag.manager_of(home_bin)
+
+        # Default PATH probe finds binaries in user install dirs even under launchd PATH.
+        local_bin = home / ".local/bin"
+        local_bin.mkdir(parents=True, exist_ok=True)
+        fake_claude = local_bin / "claude"
+        fake_claude.write_text("#!/bin/sh\necho '2.0.0'\n")
+        fake_claude.chmod(0o755)
+        old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = "/usr/bin:/bin"
+        try:
+            found = ag._default_which(home)("claude")
+            assert found == str(fake_claude), found
+        finally:
+            os.environ["PATH"] = old_path
 
     # Every supported agent is listed even when not installed.
     assert len(ag.supported()) >= 66

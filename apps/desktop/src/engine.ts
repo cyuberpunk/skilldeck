@@ -15,6 +15,7 @@ export type Skill = {
   name: string;
   scope: string;
   loaded: boolean;
+  library?: boolean;
   global: string[];
   project: string[];
   owner: string;
@@ -29,7 +30,14 @@ export type Skill = {
 };
 
 export type McpServer = {
+  id: string;
   name: string;
+  agent: string;
+  agentName: string;
+  writable: boolean;
+  scope: string;
+  configPath: string;
+  configLabel: string;
   enabled: boolean;
   transport: string;
   tools: number | null;
@@ -142,6 +150,8 @@ export type Group = "scope" | "collection" | "flat";
 export type State = {
   view: View;
   group: Group;
+  scopeFilter: string;
+  usageWindow: 7 | 30 | 90;
   collapsed: string[];
   archived: ArchivedSkill[];
   theme: "dark" | "light";
@@ -166,6 +176,8 @@ export type State = {
 export const state: State = {
   view: "skills",
   group: "scope",
+  scopeFilter: "",
+  usageWindow: 30,
   collapsed: [],
   archived: [],
   theme: (localStorage.getItem("skilldeck-theme") as State["theme"]) || "dark",
@@ -234,6 +246,17 @@ export async function toggleMcpServer(name: string, on: boolean): Promise<McpTog
   return JSON.parse(await engine(["mcp", on ? "on" : "off", name, "--json"])) as McpToggle;
 }
 
+export async function loadWhitelist(): Promise<void> {
+  const raw = JSON.parse(await engine(["whitelist", "list", "--json"])) as { skills?: string[] };
+  state.protectedSkills = raw.skills ?? [];
+}
+
+// Protection is engine state, not a link change, so it writes immediately.
+export async function setWhitelistSkill(name: string, on: boolean): Promise<void> {
+  await engine(["whitelist", on ? "add" : "remove", "skill", name]);
+  await loadWhitelist();
+}
+
 export async function openPath(path: string): Promise<void> {
   await invoke("open_path", { path });
 }
@@ -252,7 +275,10 @@ export async function measureMcp(): Promise<void> {
 
 export async function loadMcp(): Promise<void> {
   state.mcp = JSON.parse(await engine(["mcp", "list", "--json"])) as McpServer[];
-  if (!state.selected.mcp && state.mcp.length > 0) state.selected.mcp = state.mcp[0].name;
+  const id = state.selected.mcp;
+  if (!state.mcp.some((m) => m.id === id)) {
+    state.selected.mcp = state.mcp.find((m) => m.writable)?.id ?? state.mcp[0]?.id ?? "";
+  }
 }
 
 export async function loadAgents(): Promise<void> {
@@ -261,12 +287,17 @@ export async function loadAgents(): Promise<void> {
   if (!state.selected.agents && state.agents.length > 0) state.selected.agents = state.agents[0].key;
 }
 
-export async function loadVersions(): Promise<void> {
-  state.versions = JSON.parse(await engine(["versions", "--json"])) as VersionsData;
+export async function loadVersions(refresh = false): Promise<void> {
+  const args = ["versions", "--json"];
+  if (refresh) args.push("--refresh");
+  state.versions = JSON.parse(await engine(args)) as VersionsData;
 }
 
-export async function loadUsage(): Promise<void> {
-  state.usage = JSON.parse(await engine(["usage", "--json"])) as UsageData;
+export async function loadUsage(since: 7 | 30 | 90 = state.usageWindow): Promise<void> {
+  state.usageWindow = since;
+  const args = ["usage", "--since", String(since), "--json"];
+  if (state.scope !== "global") args.push("--repo", state.scope);
+  state.usage = JSON.parse(await engine(args)) as UsageData;
 }
 
 export async function versionUpdate(name: string, dryRun: boolean): Promise<VersionDiff> {

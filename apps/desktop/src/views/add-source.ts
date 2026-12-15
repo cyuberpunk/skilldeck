@@ -122,7 +122,8 @@ export function render(): string {
   const total = rows().length;
   const selected = selectedCount();
   const runPill = selected > 0 ? '<button class="pill" id="add-run">Add selected</button>' : "";
-  const toolbar = `<div class="toolbar"><h1>Add source</h1><span class="counts"><b>${kindLabel()}</b> · ${total} found</span><span class="spacer"></span><button class="pill" id="add-fetch">Fetch</button>${runPill}</div>`;
+  const tabs = `<div class="seg"><button data-add-tab="add-source" data-on="true">From URL / Folder</button><button data-add-tab="import" data-on="false">Import local agents</button></div>`;
+  const toolbar = `<div class="toolbar"><button class="pill" data-back="skills">← Skills</button><h1>Add Skill</h1>${tabs}<span class="counts"><b>${kindLabel()}</b> · ${total} found</span><span class="spacer"></span><button class="pill" id="add-fetch">Fetch</button>${runPill}</div>`;
 
   const form = `<div class="edit-form"><div class="edit-row"><span class="edit-label">source</span><input class="edit-input" id="add-source" value="${esc(input)}" placeholder="local folder path or git url" autocomplete="off" spellcheck="false"></div></div>`;
 

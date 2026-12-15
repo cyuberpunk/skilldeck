@@ -9,6 +9,16 @@ export async function load(): Promise<void> {
   await loadUsage();
 }
 
+export async function setWindow(days: 7 | 30 | 90): Promise<void> {
+  try {
+    await loadUsage(days);
+    state.notice = `showing usage for ${days}d`;
+    state.error = "";
+  } catch (err) {
+    state.error = String(err);
+  }
+}
+
 function percent(ratio: number | null): string {
   return ratio === null ? "not recorded" : `${Math.round(ratio * 100)}%`;
 }
@@ -47,10 +57,11 @@ export function render(): string {
     byDay.set(day, [...(byDay.get(day) ?? []), session]);
   }
   const body = [...byDay.entries()].slice(0, 14).map(([day, rows]) => {
-    const head = `<div class="section"><span class="path">${esc(day)}</span><span class="meta">${rows.length} sessions · ${human(rows.reduce((n, s) => n + s.tokensIn + s.tokensOut, 0))} tok</span></div>`;
+    const head = `<div class="section"><span class="path">${esc(day)}</span><span class="meta">${rows.length} ${rows.length === 1 ? "session" : "sessions"} · ${human(rows.reduce((n, s) => n + s.tokensIn + s.tokensOut, 0))} tok</span></div>`;
     const list = rows.slice(0, 12).map((s) => tableRow("use", [
       `<span class="sname">${esc(shortId(s.id))}</span>`,
       `<span class="strans">${esc(clock(s.when))}</span>`,
+      `<span class="calls">${s.calls}</span>`,
       `<span class="share">${human(s.tokensIn + s.tokensOut)}</span>`,
     ], `data-select="usage" data-name="${esc(s.id)}" data-selected="${s.id === state.selected.usage}"`)).join("");
     const rest = rows.length - 12;
@@ -67,26 +78,37 @@ export function render(): string {
     ${kv("cache hit", percent(selected.cacheHit))}
     ${kv("tokens per call", selected.calls > 0 ? human(Math.round((selected.tokensIn + selected.tokensOut) / selected.calls)) : "no calls")}
     ${hair()}
-    ${label(`top skills · ${data?.topSkills.length ?? 0}`)}
+    ${label(`top skills · all sessions (${data?.window ?? `${state.usageWindow}d`})`)}
     <div class="insp-list">
-      ${(data?.topSkills ?? []).slice(0, 6).map((s) => `<div class="folder"><span class="m">·</span><span class="p">${esc(s.name)}</span><span class="k">${s.calls} calls</span></div>`).join("") || '<p class="hint">No skill calls in this window.</p>'}
+      ${(data?.topSkills ?? []).slice(0, 6).map((s) => `<div class="folder"><span class="m">·</span><span class="p">${esc(s.name)}</span><span class="k">${s.calls} ${s.calls === 1 ? "call" : "calls"}</span></div>`).join("") || '<p class="hint">No skill calls in this window.</p>'}
     </div>
     <p class="hint">Counts only skills invoked through the skill tool, not skills loaded from the catalog. No currency anywhere.</p>
     <div class="insp-actions">
       <button class="pill" id="open-transcript" data-path="${esc(selected.transcript)}" style="justify-content:center">Open transcript</button>
-      <button class="pill" id="export-usage" style="justify-content:center">Export CSV</button>
     </div>`
     : `<p class="hint">Select a session.</p>`;
 
-  return `<div class="toolbar"><h1>Usage</h1><span class="counts"><b>${calls} calls</b> · ${esc(data?.window ?? "no window")}</span></div>
+  const winSeg = `<div class="seg">${([7, 30, 90] as const).map((days) => `<button data-usage-window="${days}" data-on="${state.usageWindow === days}">${days}d</button>`).join("")}</div>`;
+  const scopeNote = state.scope === "global" ? "" : " · this project";
+  return `<div class="toolbar"><h1>Usage</h1><span class="counts"><b>${calls} ${calls === 1 ? "call" : "calls"}</b> · ${esc(data?.window ?? `${state.usageWindow}d`)}${scopeNote}</span><span class="spacer"></span>${winSeg}<button class="pill" id="export-usage">Export CSV</button></div>
     <div class="stats">
       <div class="stat"><span class="label">calls</span><span class="value">${calls}</span><span class="hint">skill invocations</span></div>
       <div class="stat"><span class="label">tokens</span><span class="value">${human(tokens)}</span><span class="hint">in and out</span></div>
       <div class="stat"><span class="label">sessions</span><span class="value">${totals?.sessions ?? 0}</span><span class="hint">transcripts read</span></div>
       <div class="stat"><span class="label">cache hit</span><span class="value">${percent(cacheRatio)}</span><span class="hint">of input tokens</span></div>
     </div>
-    <div class="list">${tableHead("use-head", ["session", "when", "tokens"])}<div class="rows">${sessions.length === 0 ? emptyBlock("No sessions in this window.", "Run an agent session that calls a skill, then press r.") : body}</div></div>
+    <div class="list">${tableHead("use-head", ["session", "when", "calls", "tokens"])}<div class="rows">${sessions.length === 0 ? emptyBlock("No sessions in this window.", "Run an agent session that calls a skill, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
+}
+
+export function visibleNames(): string[] {
+  const sessions = state.usage?.sessions ?? [];
+  const byDay = new Map<string, typeof sessions>();
+  for (const session of sessions) {
+    const day = dayOf(session.when);
+    byDay.set(day, [...(byDay.get(day) ?? []), session]);
+  }
+  return [...byDay.entries()].slice(0, 14).flatMap(([, rows]) => rows.slice(0, 12).map((s) => s.id));
 }
 
 export function csv(): string {

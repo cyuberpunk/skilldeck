@@ -72,11 +72,29 @@ type Profile struct {
 }
 
 type MCPRow struct {
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
-	Tools   *int   `json:"tools"`
-	Tokens  *int64 `json:"tokens"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Agent       string `json:"agent"`
+	AgentName   string `json:"agentName"`
+	Writable    bool   `json:"writable"`
+	ConfigLabel string `json:"configLabel"`
+	Enabled     bool   `json:"enabled"`
+	Tools       *int   `json:"tools"`
+	Tokens      *int64 `json:"tokens"`
 }
+
+// mcpServerKey is the id callers use to address a row; DSH ids are the bare name.
+func mcpServerKey(r MCPRow) string {
+	if r.ID != "" {
+		return r.ID
+	}
+	return r.Name
+}
+
+// isDSHMCP keeps older engine responses (no agent field) on the DSH path.
+func isDSHMCP(r MCPRow) bool { return r.Agent == "" || r.Agent == "dsh" }
+
+func canToggleMCP(r MCPRow) bool { return r.Writable || r.Agent == "" }
 
 type Usage struct {
 	Window string         `json:"window"`
@@ -1447,15 +1465,24 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 		if m.cursor >= len(m.mcp) {
 			return m, nil
 		}
-		server := m.mcp[m.cursor].Name
+		r := m.mcp[m.cursor]
+		server := mcpServerKey(r)
 		switch key {
 		case " ":
+			if !canToggleMCP(r) {
+				m.msg = "read-only; edit " + r.ConfigLabel
+				return m, nil
+			}
 			m.confirm = "mcp:" + server
 		case "!":
-			if m.isWhiteMCP(server) {
-				m.apply("unwhite-mcp:" + server)
+			if !isDSHMCP(r) {
+				m.msg = "always-on covers DSH MCP manager only"
+				return m, nil
+			}
+			if m.isWhiteMCP(r.Name) {
+				m.apply("unwhite-mcp:" + r.Name)
 			} else {
-				m.apply("white-mcp:" + server)
+				m.apply("white-mcp:" + r.Name)
 			}
 		}
 	}

@@ -292,18 +292,29 @@ def run_explicit_scope():
         assert (source / "SKILL.md").is_file(), "the source folder is untouched"
         assert not (home / sm.LIBRARY / "beta").exists(), "no library copy was made"
 
-        # A root outside the named scope is refused and nothing is written.
+        # A known agent project root works when named explicitly even before the repo has it.
         res = engine(home, "attach", "alpha", str(repo), "--root", ".dsh/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        assert (repo / ".dsh/skills/alpha").is_symlink()
+        assert not (home / ".dsh/skills/alpha").exists()
+        res = engine(home, "detach", "alpha", str(repo), "--root", ".dsh/skills",
+                     "--scope", "project", "--json")
+        assert res.returncode == 0, res.stderr
+        assert not (repo / ".dsh/skills/alpha").exists()
+
+        # A root outside the named scope is refused and nothing is written.
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".config/opencode/skills",
                      "--scope", "project", "--json")
         assert res.returncode != 0
         assert "unknown project root" in (res.stderr + res.stdout)
-        assert not (home / ".dsh/skills/alpha").exists()
+        assert not (repo / ".config/opencode/skills/alpha").exists()
 
-        res = engine(home, "attach", "alpha", str(repo), "--root", ".claude/skills",
+        res = engine(home, "attach", "alpha", str(repo), "--root", ".nope/skills",
                      "--scope", "global", "--json")
         assert res.returncode != 0
         assert "unknown global root" in (res.stderr + res.stdout)
-        assert not (home / ".claude").exists()
+        assert not (home / ".nope").exists()
 
 
 def run_import_external_skillmd():

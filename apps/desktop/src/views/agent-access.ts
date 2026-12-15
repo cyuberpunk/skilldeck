@@ -64,7 +64,7 @@ const TOOLS: Access[] = [
 ];
 
 function toolbar(): string {
-  return `<div class="toolbar"><h1>Use from an agent</h1><span class="counts"><b>global scope</b></span><span class="spacer"></span><button class="pill" id="access-docs">Docs</button></div>`;
+  return `<div class="toolbar"><button class="pill" data-back="agents">← Agents</button><h1>Use from an agent</h1><span class="counts"><b>global scope</b></span><span class="spacer"></span><button class="pill" id="access-docs">Docs</button></div>`;
 }
 
 function tiles(): string {

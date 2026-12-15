@@ -470,12 +470,20 @@ func (m model) inspector(w, innerH int) string {
 		}
 		r := m.mcp[m.cursor]
 		b.WriteString(stTitle.Render(truncate(r.Name, w)) + "\n")
+		agent := r.AgentName
+		if agent == "" {
+			agent = "DSH"
+		}
+		b.WriteString(stMuted.Render("AGENT  ") + stSub.Render(agent) + "\n")
+		if r.ConfigLabel != "" {
+			b.WriteString(stMuted.Render("CONFIG ") + stSub.Render(wrapText(r.ConfigLabel, max(w-7, 12))) + "\n")
+		}
 		if r.Enabled {
 			b.WriteString(pill("● enabled", cMint, cMintBg))
 		} else {
 			b.WriteString(softPill("○ disabled", cOffFg, cOffBg))
 		}
-		if m.isWhiteMCP(r.Name) {
+		if isDSHMCP(r) && m.isWhiteMCP(r.Name) {
 			b.WriteString(" " + pill("★ always", cAmber, cAmberBg))
 		}
 		b.WriteString("\n\n")
@@ -489,7 +497,11 @@ func (m model) inspector(w, innerH int) string {
 		}
 		b.WriteString(stMuted.Render("TOOLS  ") + stSub.Render(tools) + "\n")
 		b.WriteString(stMuted.Render("COST   ") + stValue.Render(tok) + "\n")
-		b.WriteString("\n" + stMuted.Render(wrapText("Toggle writes mcp_manager.json; restart DSH to apply.", w)))
+		if canToggleMCP(r) {
+			b.WriteString("\n" + stMuted.Render(wrapText("Toggle writes mcp_manager.json; restart DSH to apply.", w)))
+		} else {
+			b.WriteString("\n" + stMuted.Render(wrapText("Read-only here. Edit "+r.ConfigLabel+" in "+agent+".", w)))
+		}
 
 	case vUsage:
 		b.WriteString(stTitle.Render("Transcript telemetry") + "\n")
@@ -622,9 +634,13 @@ func (m model) overviewConnect(w, innerH int) string {
 
 	var b strings.Builder
 	on := 0
+	agents := map[string]bool{}
 	for _, r := range m.mcp {
 		if r.Enabled {
 			on++
+		}
+		if r.Agent != "" {
+			agents[r.Agent] = true
 		}
 	}
 	b.WriteString(stMuted.Render("MCP CONNECTED ") + stValue.Render(fmt.Sprint(on)) + "\n")
@@ -636,14 +652,18 @@ func (m model) overviewConnect(w, innerH int) string {
 		if r.Tools != nil {
 			tools = fmt.Sprintf("%d tools", *r.Tools)
 		}
+		label := r.Name
+		if r.AgentName != "" {
+			label = r.AgentName + " · " + r.Name
+		}
 		tag := lipgloss.NewStyle().Foreground(cMint).Render("● ")
-		b.WriteString(tag + stSub.Render(truncate(r.Name, max(w-12, 6))) +
+		b.WriteString(tag + stSub.Render(truncate(label, max(w-14, 8))) +
 			" " + stMuted.Render(truncate(tools, 9)) + "\n")
 	}
 	if on == 0 {
 		b.WriteString(stMuted.Render("none enabled") + "\n")
 	}
-	b.WriteString(stMuted.Render(truncate("config ~/.dsh/storages/mcp_manager.json", w)) + "\n")
+	b.WriteString(stMuted.Render(truncate(fmt.Sprintf("user configs · %d agents", max(len(agents), 1)), w)) + "\n")
 
 	// Skills linked into this repository only, grouped by project root.
 	byRoot := map[string][]string{}
@@ -730,8 +750,12 @@ func (m model) overviewBudget(w, innerH int) string {
 			globalTokens += (s.Bytes + 3) / 4
 		}
 	}
-	mcpOn, mcpTok := 0, 0
+	mcpOn, mcpTotal, mcpTok := 0, 0, 0
 	for _, r := range m.mcp {
+		if !isDSHMCP(r) {
+			continue
+		}
+		mcpTotal++
 		if r.Enabled {
 			mcpOn++
 			if r.Tokens != nil {
@@ -747,9 +771,9 @@ func (m model) overviewBudget(w, innerH int) string {
 	b.WriteString(bar(globalTokens, budgetScale(globalTokens), barW, cMint) + "\n")
 	b.WriteString(rule + "\n")
 
-	b.WriteString(stMuted.Render("MCP SCHEMAS") + "\n")
+	b.WriteString(stMuted.Render("DSH MCP SCHEMAS") + "\n")
 	b.WriteString(stValue.Render(fmt.Sprintf("%s tok", comma(mcpTok))) +
-		stMuted.Render(fmt.Sprintf(" · %d/%d on", mcpOn, len(m.mcp))) + "\n")
+		stMuted.Render(fmt.Sprintf(" · %d/%d on", mcpOn, mcpTotal)) + "\n")
 	b.WriteString(bar(mcpTok, budgetScale(mcpTok), barW, cAccent) + "\n")
 
 	if len(m.usage.Counts) > 0 && innerH >= 10 {
@@ -804,8 +828,8 @@ func (m model) screen(contentW, innerH int) (title, right, bottomRight, body, hi
 		return "profiles", "enter applies to repo", "", m.profileBody(contentW),
 			"enter apply   j/k move   tab view   1-5 jump   q quit"
 	case vMCP:
-		return "mcp servers", "restart DSH after toggle", "", m.mcpBody(contentW),
-			"space toggle   ! always   j/k move   tab view   1-5 jump   q quit"
+		return "mcp servers", "DSH restart after toggle · others read-only", "", m.mcpBody(contentW),
+			"space toggle (DSH)   ! always DSH   j/k move   tab view   1-5 jump   q quit"
 	case vUsage:
 		return "skill usage", m.usage.Window + " · skill tool calls", "", m.usageBody(contentW, innerH),
 			"j/k move   u rescan   tab view   1-7 jump   q quit"
@@ -1292,7 +1316,7 @@ func (m model) profileBody(contentW int) string {
 
 func (m model) mcpBody(contentW int) string {
 	if len(m.mcp) == 0 {
-		return "\n" + stSub.Render("No MCP storage found at ~/.dsh/storages/mcp_manager.json")
+		return "\n" + stSub.Render("No MCP configs found for any installed agent")
 	}
 	maxTok := 1
 	for _, r := range m.mcp {
@@ -1330,7 +1354,34 @@ func (m model) mcpBody(contentW int) string {
 	b.WriteString(stMuted.Render(hdr) + "\n")
 	b.WriteString(stRule.Render(strings.Repeat("─", contentW)) + "\n")
 
+	lastAgent := "\x00"
 	for i, r := range m.mcp {
+		if r.Agent != lastAgent {
+			if i > 0 {
+				b.WriteString("\n")
+			}
+			on, total := 0, 0
+			for _, x := range m.mcp {
+				if x.Agent != r.Agent {
+					continue
+				}
+				total++
+				if x.Enabled {
+					on++
+				}
+			}
+			name := r.AgentName
+			if name == "" {
+				name = "DSH"
+			}
+			mode := "read-only"
+			if canToggleMCP(r) {
+				mode = "switchable"
+			}
+			head := fmt.Sprintf("%s  ·  %d/%d on  ·  %s  ·  %s", name, on, total, r.ConfigLabel, mode)
+			b.WriteString(stSub.Render(truncate(head, contentW)) + "\n")
+			lastAgent = r.Agent
+		}
 		selected := i == m.cursor && m.focus == fMain
 		rowBg := cCanvas
 		if selected {
@@ -1350,7 +1401,7 @@ func (m model) mcpBody(contentW int) string {
 		}
 
 		var nameCell string
-		if m.isWhiteMCP(r.Name) && nameW >= 18 {
+		if isDSHMCP(r) && m.isWhiteMCP(r.Name) && nameW >= 18 {
 			pin := rowPill("always", cAmber, cAmberBg, rowBg, true)
 			textW := max(nameW-lipgloss.Width(pin)-1, 6)
 			ns := lipgloss.NewStyle().Foreground(cText).Background(rowBg)
@@ -1396,6 +1447,7 @@ func (m model) mcpBody(contentW int) string {
 			b.WriteString(" " + inner + "\n")
 		}
 	}
+	b.WriteString("\n" + stMuted.Render(wrapText("Tools and schema cost come from DSH sessions only. Other agents are shown read-only from their own configs.", contentW)) + "\n")
 	return b.String()
 }
 

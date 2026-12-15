@@ -89,8 +89,9 @@ skipped tests, currency, hardcoded colours, vendor copy, secrets. `make test`
 runs the Python engine suites, `go vet`, and the Go tests. The Rust bridge
 suite covers engine discovery, the engine call, the save_text path guard,
 the open_path check, and the folder picker parser. The frontend suite is vitest
-in the node environment: 4 files, 27 tests, covering the engine response guards
-and the table, chip and format helpers.
+in the node environment: 8 files, 66 tests, covering engine response guards,
+scope and collection grouping, the Skill tree panel, whitelist protection,
+profile edit flow, and per-agent MCP grouping and read-only rules.
 
 The visual pass that a script cannot do is in
 [desktop-verify.md](desktop-verify.md): window chrome, the scope switcher,
@@ -104,16 +105,16 @@ first run path.
 
 | Route | Screen | What it shows |
 |---|---|---|
-| `skills` | Skills | Library rows grouped by scope or collection, search over name, tag and owner, favourite and link toggles, inspector with catalog and body token cost. |
+| `skills` | Skills | Loop control: a 360px search plus Scope, Collection and Flat, rows with link and source marks, rounded tree connectors, Inspector or Skill tree panel, Protected whitelist, Repair duplicates, staged Sync and Add Skill. |
 | `favourites` | Favourites | Starred and tagged skills with filter chips, add or remove a tag, the same inspector. |
-| `profiles` | Profiles | Saved profiles with description, skill and MCP counts, apply to the current project, duplicate, detail pane. |
-| `profile-edit` | Profile edit | Draft with name, description, filter and per scope skill ticks plus MCP ticks, Save and Save as new. |
+| `profiles` | Profiles | Saved profiles with description, skill and MCP counts, dark and light yellow Edit button, Apply to project, Apply with global, duplicate, detail pane. |
+| `profile-edit` | Profile edit | New profile starts empty, with a general description and no skills or MCP selected; add only what the task needs, Save returns to profile detail. |
 | `import` | Import | Dry run of skills that sit in agent folders and are missing from the library, conflicts and already linked entries, tick and adopt with a backup. |
 | `add-source` | Add source | Fetch a local folder or git URL, list found and skipped skills, tick and copy into the library. |
 | `paths` | Custom paths | Extra global and project agent roots, add or remove one, show the config path. |
 | `access` | Agent access | The MCP tools an agent can call with their access level, the server command, and the JSON config block to copy. |
-| `mcp` | MCP servers | Servers with transport, tool count and schema token cost, on and off toggle, Measure schemas, inspector. |
-| `agents` | Agents | Detected agents with kind, skill and MCP counts, roots they read, copy path and open folder. |
+| `mcp` | MCP servers | User-level server configs grouped per agent. DSH rows are switchable and carry tool and schema cost; other agents are read-only with a path to their config. Measure schemas covers DSH sessions. |
+| `agents` | Agents | Detected agents with kind, skill and per-agent MCP counts, roots they read, copy path and open folder. |
 | `versions` | Versions | Tracked sources with upstream status and pinned state, preview and apply update, pin. |
 | `usage` | Usage | Session transcripts with calls and tokens per skill, Export CSV, open transcript. |
 | `onboarding` | Onboarding | First run when the library, repos and profiles are empty: counts agents and importable folders, Continue to import or Skip for now. |
@@ -145,19 +146,33 @@ engine commands:
 
 | Action | What happens |
 |---|---|
-| Disable | archives the library copy to `.agents/library/archive`, removes its links |
+| Archive | archives the library copy to `.agents/library/archive`, removes its links |
 | Adopt real folder | moves a real agent folder into the library and leaves a symlink |
 | Copy as link, Copy as folder | writes the skill into the configured target root |
 | Cleanup | keeps the configured root as primary and turns identical duplicates into symlinks |
-| Uninstall | same as Disable, behind a confirm, because uninstall is two steps |
+| Turn off everywhere | removes every link to the skill; the library copy stays |
 
-The archived group lists every disabled skill with Enable and Purge. Enable is
+The archived group lists every archived skill with Enable and Purge. Enable is
 `unarchive`, so nothing is reinstalled; the roots recorded at archive time are
 relinked and any root that no longer exists is reported as skipped. Purge asks a
 second time and then removes the archived copy for good.
 
 The target root for new skills lives in the inspector as well: it defaults to
 `.agents/skills` and the last value the user saved is remembered.
+
+## MCP servers across agents
+
+The MCP screen reads user-level config from every installed agent and groups the
+rows by agent and config file. A server listed by two agents appears twice and
+each copy has its own state. DSH rows come from its MCP manager and are the only
+rows that can be toggled in the app. Other rows are read-only; the inspector shows
+the config path to edit in that agent. Only DSH sessions are measured for tool
+count and schema token cost. See the README section for the config paths of the
+15 installed agents.
+
+Profiles open an empty draft: no skills, no MCP servers, and a free text description.
+After Save the app returns to the profile detail. Apply to project replaces only
+the repo scope; Apply with global replaces the global set as well.
 
 ## Known limits
 

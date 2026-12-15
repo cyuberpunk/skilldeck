@@ -92,6 +92,8 @@ async function persist(name: string): Promise<boolean> {
     state.notice = res.created ? `${res.profile} created` : `${res.profile} saved`;
     state.selected.profiles = res.profile;
     await loadProfiles();
+    state.view = "profiles";
+    state.profileDetail = true;
     return true;
   } catch (err) {
     state.error = String(err);
@@ -173,7 +175,7 @@ function group(scope: Scope): string {
 function form(): string {
   return `<div class="edit-form">
     <div class="edit-row"><span class="edit-label">name</span><input class="edit-input" id="profile-name" value="${esc(draft.name)}" placeholder="lowercase, no spaces" autocomplete="off" spellcheck="false"></div>
-    <div class="edit-row"><span class="edit-label">description</span><input class="edit-input" id="profile-description" value="${esc(draft.description)}" placeholder="one line, shown in the list" autocomplete="off"></div>
+    <div class="edit-row"><span class="edit-label">description</span><input class="edit-input" id="profile-description" value="${esc(draft.description)}" placeholder="What is this profile for?" autocomplete="off"></div>
     <div class="edit-row"><span class="edit-label">filter</span><div class="search"><input id="profile-filter" value="${esc(filter)}" placeholder="Filter skills, tags, collections" autocomplete="off"><kbd>f</kbd></div></div>
   </div>`;
 }

@@ -68,6 +68,7 @@ const REICON = {
   // Outline marks for the skill tree and the flat scope pins (Reicon 1.2.6).
   'box2': `<g stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"> <path d="M3.17004 7.43994L12 12.5499L20.77 7.46994"/> <path d="M12 21.61V12.54"/> <path d="M9.93001 2.48004L4.59001 5.44004C3.38001 6.11004 2.39001 7.79004 2.39001 9.17004V14.82C2.39001 16.2 3.38001 17.88 4.59001 18.55L9.93001 21.52C11.07 22.15 12.94 22.15 14.08 21.52L19.42 18.55C20.63 17.88 21.62 16.2 21.62 14.82V9.17004C21.62 7.79004 20.63 6.11004 19.42 5.44004L14.08 2.47004C12.93 1.84004 11.07 1.84004 9.93001 2.48004Z"/> </g>`,
   'link4': `<g stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"> <path d="M13.0601 10.9399C15.3101 13.1899 15.3101 16.8299 13.0601 19.0699C10.8101 21.3099 7.17009 21.3199 4.93009 19.0699C2.69009 16.8199 2.68009 13.1799 4.93009 10.9399"/> <path d="M10.59 13.4099C8.24996 11.0699 8.24996 7.26988 10.59 4.91988C12.93 2.56988 16.73 2.57988 19.08 4.91988C21.43 7.25988 21.42 11.0599 19.08 13.4099"/> </g>`,
+  'help': `<g stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="12" cy="12" r="9.25"/><path d="M9.5 9.25a2.6 2.6 0 0 1 5.05.9c0 1.7-2.55 2.15-2.55 3.6"/><circle cx="12" cy="17.2" r="0.75" fill="currentColor" stroke="none"/></g>`,
 } as const;
 
 export type IconName = keyof typeof REICON;

@@ -14,6 +14,7 @@ test:
 	python3 $(ENGINE)/test_repair.py
 	python3 $(ENGINE)/test_targets.py
 	python3 $(ENGINE)/test_mcp_toggle.py
+	python3 $(ENGINE)/test_mcp_inventory.py
 	python3 $(ENGINE)/test_import.py
 	python3 $(ENGINE)/test_add.py
 	python3 $(ENGINE)/test_favorites.py
@@ -32,6 +33,7 @@ install: build
 	install -m 0600 $(ENGINE)/session.py $(ENGINE_DIR)/session.py
 	install -m 0600 $(ENGINE)/agents.py $(ENGINE_DIR)/agents.py
 	install -m 0600 $(ENGINE)/agent_registry.py $(ENGINE_DIR)/agent_registry.py
+	install -m 0600 $(ENGINE)/mcp_inventory.py $(ENGINE_DIR)/mcp_inventory.py
 	for f in $(ENGINE)/test_*.py; do install -m 0600 $$f $(ENGINE_DIR)/$$(basename $$f); done
 
 desktop-test:
@@ -41,10 +43,14 @@ desktop-app:
 	cd apps/desktop && pnpm tauri build --debug
 	@printf 'app: %s\n' "apps/desktop/src-tauri/target/debug/bundle/macos/skilldeck.app"
 
+desktop-dmg:
+	cd apps/desktop && pnpm tauri build --bundles dmg
+	@printf 'dmg: %s\n' "apps/desktop/src-tauri/target/release/bundle/dmg"
+
 check-constraints:
 	sh scripts/check-constraints.sh
 
 clean:
 	rm -rf .gocache .gopath skilldeck
 
-.PHONY: build test install clean check-constraints desktop-test desktop-app
+.PHONY: build test install clean check-constraints desktop-test desktop-app desktop-dmg

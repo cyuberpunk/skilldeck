@@ -37,7 +37,7 @@ Kamu butuh Go 1.24 atau lebih baru, Python 3.10, dan font terminal yang punya gl
 
 ## Alur pemakaian yang mulus
 
-Satu hal yang perlu kamu tahu dulu: DSH membaca ulang folder skill sambil jalan, tetapi memasang server MCP sekali saat start. Jadi skill bisa berubah di tengah sesi, sedangkan server MCP baru butuh restart.
+Satu hal yang perlu kamu tahu dulu: DSH membaca ulang folder skill sambil jalan, tetapi memasang server MCP sekali saat start. Agent lain membaca skill menurut waktu pindainya sendiri. Skill bisa berubah di tengah sesi, sedangkan server MCP DSH baru butuh restart.
 
 Karena itu, skilldeck dipakai di dua batas sesi, bukan di tengah kerja:
 
@@ -59,7 +59,7 @@ Karena itu, skilldeck dipakai di dua batas sesi, bukan di tengah kerja:
 
 ### Kapan perubahannya berlaku
 
-Ini hasil pengukuran di DSH 0.2.1-rc.5, bukan asumsi:
+Ini hasil pengukuran di DSH 0.2.1-rc.5, bukan asumsi. Agent lain membaca skill menurut aturan masing-masing; angka di bawah khusus DSH.
 
 | Perubahan | Berlaku | Biaya |
 |---|---|---|
@@ -211,7 +211,7 @@ Tidak ada yang dihapus. Setiap keadaan punya arti sendiri:
 |---|---|---|
 | `off` | `~/.agents/library/skills` | tidak |
 | `pool` | `~/.dsh/skills-ondemand` | belum |
-| `archived` | `~/.dsh/skill-archive` | tidak |
+| `archived` | `~/.agents/library/archive/<name>-<stamp>` | tidak |
 | `project` | library, di-link ke repo | hanya di repo itu |
 | `global` | library, di-link ke home agent | setiap sesi |
 
@@ -226,16 +226,32 @@ python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py repair --
 
 ## MCP
 
-Tekan `3` untuk panel MCP, lalu `space` untuk menyalakan atau mematikan server. Setelah itu restart DSH supaya berlaku.
+Panel MCP membaca konfigurasi user-level dari semua agent yang terpasang, lalu
+mengelompokkan server berdasarkan agent dan file config asalnya. Server yang muncul
+di dua agent adalah dua baris dengan status sendiri. Tekan `3` untuk membuka panel
+MCP di TUI.
+
+Hanya baris DSH yang bisa di-toggle dari skilldeck. Tekan `space`, lalu restart DSH
+supaya berlaku. Baris agent lain read-only. Inspector menampilkan path config-nya,
+dan kamu mengubah file itu di agent tersebut.
 
 ```bash
 python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py mcp list
 python3 ~/.agents/library/skills/skill-manager-engine/skill_manager.py mcp measure
 ```
 
-Perintah `measure` membaca transkrip DSH terbaru dan menghitung jumlah tool serta biaya schema tiap server. Jalankan setelah menambah atau menghapus server.
+Perintah `measure` membaca transkrip DSH terbaru dan menghitung jumlah tool serta
+biaya schema tiap server DSH. Agent lain belum diukur. Daftar path config per agent
+ada di [README Inggris](README.md#mcp-servers-across-agents).
 
 Panel overview mode connect memperlihatkan server yang aktif dan skill yang ter-attach ke repo ini, masing-masing dengan root-nya.
+
+## Profile
+
+Profile baru di desktop mulai kosong: deskripsi kosong, tanpa skill, tanpa MCP.
+Tulis deskripsi yang sesuai dengan pekerjaanmu, lalu centang hanya yang perlu.
+Setelah disimpan, desktop kembali ke detail profile. Apply to project hanya mengubah
+repo ini; Apply with global juga mengganti set global.
 
 ## Agent yang didukung
 

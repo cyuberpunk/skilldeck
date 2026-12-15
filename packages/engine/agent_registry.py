@@ -34,7 +34,7 @@ AGENTS = [
     ("Pi", ["pi"], ".agents/skills", ".pi/agent/skills"),
     ("Sarvam Code", ["sarvam-code"], ".agents/skills", ".sarvam/skills"),
     ("Warp", ["warp"], ".agents/skills", ".warp/skills"),
-    ("Zed", ["zed"], ".agents/skills", ".zed/skills"),
+    ("Zed", ["zed"], ".agents/skills", ".agents/skills"),
     ("Zencoder", ["zencoder"], ".agents/skills", ".zencoder/skills"),
     ("CodeArts Agent", ["codearts-agent"], ".codeartsdoer/skills", ".codeartsdoer/skills"),
     ("CodeBuddy", ["codebuddy"], ".codebuddy/skills", ".codebuddy/skills"),

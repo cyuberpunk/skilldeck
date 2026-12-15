@@ -50,7 +50,7 @@ export function render(): string {
   const list = rows.length === 0
     ? `<div class="empty">Nothing matches this filter. Clear it or tag a skill from its inspector.</div>`
     : [...groups.entries()].map(([scope, items]) => {
-        const head = `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} skills</span></div>`;
+        const head = `<div class="section"><span class="path">${esc(scope)}</span><span class="meta">${items.length} ${items.length === 1 ? "skill" : "skills"}</span></div>`;
         const body = items.map((s) => tableRow("frow", [
           `<span class="mark">${s.favorite ? icon("heart2", 12) : ""}</span>`,
           `<span class="name">${esc(s.name)}</span>`,
@@ -84,10 +84,17 @@ export function render(): string {
     <button class="pill" id="favourite-toggle" data-name="${esc(selected.name)}" style="justify-content:center">${selected.favorite ? "Remove favorite" : "Mark favorite"}</button>`
     : `<p class="hint">Select a skill to inspect it.</p>`;
 
-  return `<div class="toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${favourites} favourites</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags" value="${esc(state.query)}"><kbd>/</kbd></label></div>
+  return `<div class="toolbar"><h1>Favourites</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${favourites} favourites</span><span class="spacer"></span><label class="search"><input id="query" placeholder="Search skills, tags" value="${esc(state.query)}"><kbd>/</kbd></label></div>
     ${filterChips()}
     <div class="list">${tableHead("fhead", ["", "skill", "tags", "folders", "cost"])}<div class="rows">${list}</div></div>
     <aside class="insp">${insp}</aside>`;
+}
+
+export function visibleNames(): string[] {
+  const rows = sortedSkills().filter(matches);
+  const groups = new Map<string, Skill[]>();
+  for (const skill of rows) groups.set(skill.scope, [...(groups.get(skill.scope) ?? []), skill]);
+  return [...groups.values()].flatMap((items) => items.map((s) => s.name));
 }
 
 export async function setFilter(next: Filter): Promise<void> {

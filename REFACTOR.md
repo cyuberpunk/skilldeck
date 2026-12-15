@@ -2,9 +2,11 @@
 
 Handoff document for the skilldeck refactor. Written 2026-12-12 (late evening, WIB) so another agent can pick up the work with no lost context. Companion to MEMORY.md, which holds the full session history (see its Section 12 for the evening session this document summarizes).
 
+Last progress snapshot: 2026-12-15, Section 7.
+
 ## 1. Purpose and handoff context
 
-- Repo: /Users/cyuber/project/skill-manager on the owner's Mac (git remote cyuberpunk/skilldeck, module name skilldeck). Current branch local/desktop-v1, HEAD 730597a.
+- Repo: /Users/cyuber/project/skill-manager on the owner's Mac (git remote cyuberpunk/skilldeck, module name skilldeck). Current branch main, HEAD 745b2f7. The opening brief named local/desktop-v1 at 730597a; see Section 7 for the live status.
 - Live Doop canvas "skilldeck Desktop (Tauri)": https://doop.cyuber.work/c/Sy4bpYWdIF (pass agent_name "lead" or "Engineering Lead" consistently on Doop calls).
 - Full history and decisions: MEMORY.md (gitignored, local only, so it must be read from this Mac). Spec and plan docs: SPEC.md, DESIGN.md, CONSTRAINTS.md, tasks/plan.md, tasks/todo.md, AGENTS.md.
 - Read order for a new agent: MEMORY.md, then this file, then CONSTRAINTS.md, then open the Doop links in Section 2.
@@ -115,7 +117,7 @@ SkillList variants (one component, prop grouping):
 
 - Scope (default): grouped by project or global folder and by scope (GLOBAL, POOL, OFF, BROKEN), with rounded-elbow tree connectors. Purpose: see where each skill is installed, what is active per project or globally, and what is duplicated or broken.
 - Collection: grouped by the GitHub owner or profile and source repo prefix, original capitalization kept. Purpose: browse skills by where they came from. 13 groups, 19 skills, each shown once: obra/superpowers (brainstorming, systematic-debugging), anthropics/skills (docx-tools, pdf-tools, xlsx-report), anthropics/knowledge-work-plugins, garrytan/gstack (design-review), pbakaus/impeccable, rewrite-rs/skills (async-rust, rust-errors), vercel-labs/agent-skills (react-best-practices), Agents365-ai/mermaid-skill, Docsbook-io/docs-skills, Nutlope/hallmark, SylphAI-Inc/skills, WHQ25/agent-canvas, and local (hand-written) (documentation-and-adrs, planning-and-task-breakdown, diagnose). It is not grouped by topic categories (coding, design, rust, review, writing); that first attempt was corrected.
-- Flat: one alphabetical list, no group headers, no tree lines, scope mark in the right column. Purpose: scan and search all skills quickly. Pending: project vs global distinction (Section 5).
+- Flat: one alphabetical list, no group headers, no tree lines, scope mark in the right column. Purpose: scan and search all skills quickly. The project vs global distinction listed as pending in the opening brief shipped on 2026-12-13 (Section 5.1).
 
 SkillRow selected state (verified in the component CSS):
 
@@ -155,7 +157,7 @@ All applied in place, no new Design frames.
 - [x] SkillList Scope, Collection (by GitHub owner/repo), and Flat variants on c_V7sKn4yX. Also fixed: SKILL header label in Scope lines up with skill names (x = 103); frame fitted so BROKEN shows in full.
 - [x] SkillList Flat variant distinction, applied in place on 2026-12-13. Every flat row carries one scope pin in the right column: project ring for a source folder in this project, link4 for a symlink, green globe for linked from global, red dot plus red ring for duplicate data, globe for global only, and the pool, off and broken marks. A four line legend sits under the flat list. SkillRow (cjp3j7kgd9) gained the source, dupe, global, pool, off and broken marks and now draws link as the outline link4.
 
-## 5. Pending design and code refactor work (actionable checklist)
+## 5. Design and code refactor checklist (opening brief; live status in Section 7)
 
 ### 5.1 Pending in Doop
 
@@ -181,6 +183,8 @@ IPC bridge boot fix on 2026-12-13 (same uncommitted batch). The boot status coul
 Three repair limits closed on 2026-12-13 (same uncommitted batch). Turn off all global now skips every name in the engine whitelist, and the app reloads the whitelist before staging and refuses the bulk off if that reload fails, so a tool protected after boot stays on. The live whitelist was expanded to codebase-memory, cua-driver, ego-browser, karpathy-guidelines, skilldeck, and tersio; pstack is a real folder and is never a link. Because those six own every live global link, the action now stages zero links and reports the kept tools. Profiles keep their global list unless the owner picks Apply with global: the normal Apply to project passes --no-global, and the global variant puts the on/off impact in the button title and arms through the shared Confirm step. Project repair now runs relink, import --project-only, then prune; relink repoints project symlinks whose content matches the library, leaves real folders, and reports content conflicts. Engine tests cover project-only import and relink, including a no-library skip, a dry run, a repoint, and a content conflict. apps/desktop/src/views/skills.test.ts covers the whitelist skip, the all-protected no-op message, and the project repair button. `pnpm -C apps/desktop check`, 47 desktop tests, `make test`, and `make check-constraints` pass. The macOS session was locked at report time, so the new actions were not rechecked in the window.
 
 Dock icon fix on 2026-12-13 (same uncommitted batch). The owner first attached a brand mark sheet, a Doop export whose mark is the four BRAND paths in apps/desktop/src/ui/icons.ts; the black belongs to the sheet card. A later `Subtract (1).svg` was an intermediate. The final art is the owner's CandyIcons appiconset (m09828). Its 1024-mac file is WebP with a png name; it was converted, cropped to the alpha bbox, and scaled to a 1024 full bleed source with a black sd, and `pnpm tauri icon src-tauri/app-icon.png` regenerated the set. The current icns hashes 75fb5d0fa8cee1cb63c2990c40d1d2374ac671f4 and the bundle copy matches. icons/AppIcon.icon is a macOS 26 layered icon: one 1024 mark layer on a black fill, assembled with Glassmith and compiled by Tauri's actool step into Assets.car with CFBundleIconName Icon. On macOS 26 it is the primary icon and removes the legacy light plate. The system still keeps a safe area, so NSRunningApplication.icon has an alpha bbox of 69,78 to 955,963 of 1024. tauri build now needs actool from Xcode for the layered icon. The legacy icns remains the fallback. A bare target/debug/skilldeck-desktop has no bundle identifier and always gets the generic exec icon; a runtime setApplicationIconImage attempt did not change it and was removed. Launch the .app or pnpm tauri dev, and restart a running instance after an icon change.
+
+Whitelist CTA and View/UI landed on 2026-12-14 (same uncommitted batch). The engine already had a whitelist at `skill-state.json` -> `whitelist.skills`, and bulk off already skipped it, but the desktop app had no way to see or edit it. apps/desktop/src/engine.ts now exposes `loadWhitelist()` and `setWhitelistSkill()`, apps/desktop/src/views/skills.ts adds a `Protected N` toolbar pill and a panel that lists every protected skill with Unprotect, plus a protected chip and a Protect or Remove protection CTA in the inspector. apps/desktop/src/app.ts wires the panel and both CTAs, and apps/desktop/src/styles/app.css styles only the Skills block. Verified in a temp home and the debug app: the panel listed alpha, and Unprotect removed it from the whitelist while leaving its links alone. CUA mouse clicks need the app activated first; background clicks on the WKWebView are ignored. `pnpm -C apps/desktop check`, 49 desktop tests in 6 files, `make test`, and `make check-constraints` pass. No commit, push, PR, merge, tag, or release.
 
 - [ ] packages/engine/skill_manager.py (2943 lines):
   - Skill lifecycle: add (add_source, line 2170) copies SKILL.md folders into ~/.agents/library/skills/<name>, where they stay off until attached. import or adopt (import_existing, line 2288) handles manual installs. off keeps the library copy. archive (archive, line 716; archive_skill, line 992) moves a skill to ~/.agents/library/archive/<name>-<stamp>. purge (purge_skill, line 1140) is the second delete step.
@@ -216,3 +220,26 @@ Answered by the owner on 2026-12-13, for the Skills page batch only:
 5. Source metadata for the Collection grouping. For hand-written or untracked skills with no source in .skill-lock.json (for example diagnose), should the fallback group be local or local (hand-written), or should collection names be editable by the user?
 6. Remaining Babak 3 audit gaps in Doop. What priority order should be used to add the remaining audit items to the Design frames and then to the desktop code: explicit Sync bar, Global-first default, the adopt or move-to-global prompt for manual project-only installs, and the estimated token cost on invoke?
 7. Flat variant distinction. Confirm the pending Flat change that separates project skills from skills symlinked to global, in light and dark, once it is applied.
+
+### 6.1 Screenshot refresh and universal profile defaults, 2026-12-15
+
+Universal profile defaults and screenshot refresh landed on 2026-12-15 (same uncommitted batch). A new profile starts with an empty description and no skills, the Edit actions use the amber brand tone, and saving returns to profile detail. The desktop captures (2560 x 1760) and the TUI captures (Terminal REX wide workspace, stored at 1600 x 1005) were recaptured. docs/screenshots.md and docs/shots/README.md mark all 15 frame pairs captured. Verification: pnpm -C apps/desktop check, 66 desktop tests in 8 files, make test, make check-constraints, cargo test (9 tests in 3 suites), make build, and git diff --check pass.
+
+## 7. Progress snapshot, 2026-12-15 19:00 WIB
+
+This section is the live status. Sections 1 to 6 keep the opening brief and the first Skills pass for reference, so some older pending wording is historical.
+
+Status: the approved desktop UX batch and the follow up screenshot and profile default pass are implemented and verified in the working tree. The work is uncommitted and not pushed.
+
+- Git: branch main at 745b2f7, matching origin/main. The working tree has 89 status entries and 79 tracked files changed, 1666 insertions and 340 deletions. No commit, push, tag, or release was made for this work after the earlier owner-approved push.
+- Timeline: the "Desktop UX and flow overhaul" tree is 100% and done with seven completed tasks. None is pending, active, blocked, or paused.
+- Skills page: implemented in apps/desktop/src/views/skills.ts, apps/desktop/src/ui/icons.ts, and the scoped Skills block in apps/desktop/src/styles/app.css. This covers the Scope, Collection, and Flat lists, the merged Inspector and Skill tree panels, scope icons and status marks, the selected row indicator, staged Sync and Discard, Repair, whitelist, Archive, and the scoped duplicate cleanup.
+- Desktop shell and sibling views: the 22 approved UX items cover Profiles, MCP, Favourites, Import, Add source, Onboarding, Versions, Usage, the shell shortcuts, theme and reload buttons, and the dock icon. Screenshot and wording details are in Section 6.1 and MEMORY.md Section 12.
+- Screenshots and defaults: 15 of 15 Doop parity frame pairs are captured. The desktop captures are 2560 x 1760; the refreshed TUI states are 1600 x 1005. docs/screenshots.md and docs/shots/README.md record the coverage. A new profile starts empty with the general description placeholder, the Edit buttons use the brand tone, and save returns to profile detail.
+- Verification on 2026-12-15: pnpm -C apps/desktop check, pnpm -C apps/desktop test (66 tests in 8 files), make test, make check-constraints, cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked (9 tests in 3 suites), make build, and git diff --check pass.
+
+Still pending:
+
+- Commit and push of the working tree, and a published desktop DMG. The existing v0.5.0 release contains CLI assets only.
+- Doop follow up for the page-local Sync bar, global-first landing, adopt prompt, and duplicate resolution CTA. These exist in code and the original design directions in Section 6 were confirmed; the related Design frames were not redrawn in this pass. Section 5.1 item 2 remains open for that reason.
+- The phrase "4 yang awal di nerf" still has no concrete detail.

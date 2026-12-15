@@ -1,5 +1,5 @@
 import type { LinkScope, LinkTarget, Skill } from "../engine";
-import { adoptFolder, archiveSkill, attachSkill, auditLinks, cleanupSkill, copySkill, detachSkill, engine, importItems, loadArchived, loadSkills, openPath, pruneLinks, purgeSkill, relinkProject, repairLinks, sortedSkills, state, unarchiveSkill } from "../engine";
+import { adoptFolder, archiveSkill, attachSkill, auditLinks, cleanupSkill, detachSkill, engine, importItems, loadArchived, loadSkills, loadWhitelist, openPath, pruneLinks, purgeSkill, relinkProject, repairLinks, setWhitelistSkill, sortedSkills, state, unarchiveSkill } from "../engine";
 import { chip, chipRow } from "../ui/chips";
 import { emptyBlock } from "../ui/empty";
 import { icon, scopeIcon } from "../ui/icons";
@@ -8,6 +8,7 @@ import { hair, kv, label } from "../ui/inspector";
 import { tableHead } from "../ui/table";
 
 export async function load(): Promise<void> {
+  await loadWhitelist();
   await loadSkills();
   await loadArchived();
 }
@@ -24,6 +25,7 @@ const staged: Staged[] = [];
 // The Repair panel replaces the inspector while it is open. It is UI state only:
 // audits read, staged link changes still go through Sync.
 let repairOpen = false;
+let whitelistOpen = false;
 
 function panelScope(): LinkScope {
   return state.scope === "global" ? "global" : "project";
@@ -99,8 +101,7 @@ export async function applyStaged(): Promise<void> {
 
 // Roots this skill could live in for the panel that is open: the repositories
 // agents use in a project, the installed agents' home roots in global scope.
-function knownRoots(skill: Skill): string[] {
-  const scope = panelScope();
+function knownRootsFor(skill: Skill, scope: LinkScope): string[] {
   const found = new Set<string>();
   for (const agent of state.agents) {
     const root = scope === "project" ? agent.projectPath : agent.globalPath;
@@ -109,6 +110,10 @@ function knownRoots(skill: Skill): string[] {
   const own = targetsOf(skill).filter((target) => target.scope === scope).map((target) => target.root);
   const rest = [...found].filter((root) => !own.includes(root)).sort();
   return [...new Set([...own, ...rest])];
+}
+
+function knownRoots(skill: Skill): string[] {
+  return knownRootsFor(skill, panelScope());
 }
 
 // The row reads as the agent that owns the root: claude, grok, devin. Agents share
@@ -254,7 +259,9 @@ type SkillGroup = { key: string; title: string; path: string; items: Skill[] };
 // The keyboard and the screen must walk the same order, so the render and the
 // navigation both read this grouping instead of each sorting on its own.
 function groupedSkills(): SkillGroup[] {
-  const rows = sortedSkills();
+  const rows = state.scopeFilter
+    ? sortedSkills().filter((skill) => skill.scope === state.scopeFilter)
+    : sortedSkills();
   const groups = new Map<string, SkillGroup>();
   if (state.group === "flat") {
     groups.set("", { key: "", title: "", path: "", items: [...rows].sort((a, b) => a.name.localeCompare(b.name)) });
@@ -305,10 +312,11 @@ function segButton(group: string, text: string): string {
 function row(skill: Skill, withTree: boolean): string {
   const kind = kindOf(skill);
   const selected = skill.name === state.selected.skills;
+  const isProtected = state.protectedSkills.includes(skill.name);
   const attrs = `data-select="skills" data-name="${esc(skill.name)}" data-selected="${selected}"`;
-  return `<button class="row" ${attrs} data-kind="${kind}" data-tree="${withTree}">
+  return `<button class="row" ${attrs} data-kind="${kind}" data-tree="${withTree}" data-protected="${isProtected}">
     <span class="row-selbg" aria-hidden="true"></span>
-    <span class="name">${skill.favorite ? `<span class="star">${icon("heart2", 12)}</span>` : ""}${esc(skill.name)}</span>
+    <span class="name">${skill.favorite ? `<span class="star">${icon("heart2", 12)}</span>` : ""}${esc(skill.name)}${isProtected ? '<span class="protected-mark" title="Whitelisted: remove protection before turning off global links">whitelisted</span>' : ""}</span>
     <span class="where">${esc(agentLabel(skill))}</span>
     <span class="cost">${human(bytesTokens(skill.bytes))}</span>
     ${pin(skill)}
@@ -331,20 +339,37 @@ const FLAT_LEGEND = `<div class="flat-legend">
 
 // The explicit sync stop: nothing staged is written until this button, and a
 // staged count is the only thing that lights it up.
+function stagedSummary(): string {
+  const counts = { globalOn: 0, globalOff: 0, projectOn: 0, projectOff: 0 };
+  for (const change of staged) {
+    if (change.scope === "global") counts[change.on ? "globalOn" : "globalOff"]++;
+    else counts[change.on ? "projectOn" : "projectOff"]++;
+  }
+  const parts: string[] = [];
+  if (counts.globalOn) parts.push(`+${counts.globalOn} global`);
+  if (counts.globalOff) parts.push(`-${counts.globalOff} global`);
+  if (counts.projectOn) parts.push(`+${counts.projectOn} project`);
+  if (counts.projectOff) parts.push(`-${counts.projectOff} project`);
+  return parts.join(", ");
+}
+
 function syncBar(): string {
   const n = staged.length;
+  if (n === 0) return "";
   return `<div class="syncbar" data-staged="${n}">
     <span class="sync-dot" aria-hidden="true"></span>
-    <span class="sync-state">${n === 0 ? "in sync" : n + " change" + (n === 1 ? "" : "s") + " staged"}</span>
-    <span class="sync-hint">${n === 0 ? "Link changes are staged here, then written by Sync." : "Toggle a root or turn a skill off, then press Sync."}</span>
+    <span class="sync-state">${n} change${n === 1 ? "" : "s"} staged</span>
+    <span class="sync-hint">${esc(stagedSummary())}</span>
     <span class="spacer"></span>
-    ${n ? '<button class="pill" data-sync="discard">Discard</button>' : ""}
-    <button class="pill sync-apply" data-sync="apply"${n ? "" : " disabled"}>${n ? "Sync " + n : "Sync"}</button>
+    <button class="pill" data-sync="discard">Discard</button>
+    <button class="pill sync-apply" data-sync="apply">Sync ${n}</button>
   </div>`;
 }
 
 export function render(): string {
-  const rows = sortedSkills();
+  const rows = state.scopeFilter
+    ? sortedSkills().filter((skill) => skill.scope === state.scopeFilter)
+    : sortedSkills();
   const on = state.skills.filter((s) => s.loaded).length;
   const catalog = state.skills.reduce((sum, s) => sum + bytesTokens(s.bytes), 0);
   const enabledMcp = state.mcp.filter((m) => m.enabled);
@@ -357,7 +382,9 @@ export function render(): string {
 
   const entries = groupedSkills();
   const list = rows.length === 0
-    ? emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan.")
+    ? (state.scopeFilter
+      ? emptyBlock(`No ${state.scopeFilter} skills.`, "Click the scope item in the sidebar again to clear the filter.")
+      : emptyBlock("No skills yet.", "Import from an agent folder to fill the library, or press r to rescan."))
     : entries.map((group) => {
         const key = group.key;
         const head = state.group === "flat" ? "" : groupHeader(key, group.title, group.items, key === "project" ? projectPath(group.items) : "");
@@ -371,9 +398,12 @@ export function render(): string {
 
   const legend = state.group === "flat" ? FLAT_LEGEND : "";
   const archived = state.group === "scope" ? archivedBlock() : "";
-  const filterbar = `<div class="filterbar"><label class="search"><input id="query" placeholder="Search skills, tags, agents" value="${esc(state.query)}"><kbd>/</kbd></label><span class="spacer"></span><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>`;
+  const scopeChip = state.scopeFilter
+    ? `<button class="pill scope-filter-pill" data-scope-filter="${esc(state.scopeFilter)}">scope: ${esc(state.scopeFilter)} ${icon("x", 10)}</button>`
+    : "";
+  const filterbar = `<div class="filterbar"><label class="search"><input id="query" placeholder="Search skills, tags, agents" value="${esc(state.query)}"><kbd>/</kbd></label>${scopeChip}<span class="spacer"></span><div class="seg">${segButton("scope", "Scope")}${segButton("collection", "Collection")}${segButton("flat", "Flat")}</div></div>`;
 
-  return `<div class="toolbar skills-toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><button class="pill skills-repair" data-repair="open" aria-expanded="${repairOpen}">Repair</button><button class="pill skills-add" id="open-import">${icon("plus", 12)} Add Skill</button></div>
+  return `<div class="toolbar skills-toolbar"><h1>Skills</h1><span class="counts"><b>${on} on</b> · ${state.skills.length - on} off · ${rows.length} shown</span><span class="spacer"></span><button class="pill skills-protected" data-whitelist="open" aria-expanded="${whitelistOpen}">Protected <b>${state.protectedSkills.length}</b></button><button class="pill skills-repair" data-repair="open" aria-expanded="${repairOpen}">Repair</button><button class="pill skills-add" id="open-import">${icon("plus", 12)} Add Skill</button></div>
     ${syncBar()}
     <div class="stats">
       <div class="stat"><span class="label">catalog cost</span><span class="value">${human(catalog)}</span><span class="hint">tokens per session start</span></div>
@@ -384,7 +414,7 @@ export function render(): string {
     ${filterbar}
     ${broken > 0 ? `<div class="warn-strip"><span>${broken} skill ${broken === 1 ? "link points" : "links point"} at a missing library copy</span><button class="pill" data-prune="all">Remove dangling links</button></div>` : ""}
     <div class="list skills-list">${tableHead("list-head", ["skill", "agents", "cost", ""])}<div class="rows">${list}</div>${archived}${legend}</div>
-    ${repairOpen ? repairPanel() : inspector(selected)}`;
+    ${repairOpen ? repairPanel() : whitelistOpen ? whitelistPanel() : inspector(selected)}`;
 }
 
 // ---------------------------------------------------------------- inspector
@@ -422,10 +452,24 @@ function inspector(selected: Skill | undefined): string {
 
 export function openRepair(): void {
   repairOpen = true;
+  whitelistOpen = false;
 }
 
 export function closeRepair(): void {
   repairOpen = false;
+}
+
+export function openWhitelist(): void {
+  whitelistOpen = true;
+  repairOpen = false;
+}
+
+export function closeWhitelist(): void {
+  whitelistOpen = false;
+}
+
+export function whitelistVisible(): boolean {
+  return whitelistOpen;
 }
 
 export function repairVisible(): boolean {
@@ -478,6 +522,27 @@ function repairPanel(): string {
   </div></aside>`;
 }
 
+function whitelistPanel(): string {
+  const names = [...state.protectedSkills].sort((a, b) => a.localeCompare(b));
+  const rows = names.map((name) => {
+    const skill = state.skills.find((item) => item.name === name);
+    const kind = skill ? kindOf(skill) : "none";
+    return `<div class="folder protected-row">
+      <span class="m">${icon("check", 12)}</span>
+      <span class="p">${esc(name)}</span>
+      <span class="k">${esc(KIND_LABEL[kind])}</span>
+      <button class="pill" data-protect="off" data-name="${esc(name)}">Unprotect</button>
+    </div>`;
+  }).join("");
+  return `<aside class="insp"><div class="skills-insp whitelist-panel">
+    <div class="repair-head">${label("protected")}<button class="pill" data-whitelist="close">Close</button></div>
+    <h2>Always on</h2>
+    <p class="hint">Protected skills are the whitelist: they load in every project, survive profile switches, and stay on during a bulk off.</p>
+    <div class="insp-list">${rows || '<p class="hint">No skills are protected. Select a skill and press Protect skill.</p>'}</div>
+    <p class="hint">Removing protection leaves the current links alone. Remove a skill from the whitelist here or in its inspector before turning off its global links.</p>
+  </div></aside>`;
+}
+
 function inspectorBody(skill: Skill): string {
   const scope = panelScope();
   const targets = targetsOf(skill);
@@ -487,6 +552,7 @@ function inspectorBody(skill: Skill): string {
   const openTarget = activeTargets[0] ?? targets[0];
   const targetPath = openTarget?.path ?? "";
   const storedIn = targetPath || "not linked yet";
+  const protectedSkill = state.protectedSkills.includes(skill.name);
   const activeRows = roots.map((root) => {
     const target = targetAt(skill, scope, root);
     const isLinked = Boolean(target);
@@ -494,7 +560,13 @@ function inspectorBody(skill: Skill): string {
     const isReal = target?.kind === "dir";
     const pending = stagedFor(skill.name, root, scope);
     const shownOn = pending ? pending.on : isLinked;
-    const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-link-scope="${scope}" data-on="${shownOn}" data-link="${isLink}" data-real="${isReal}" aria-checked="${shownOn}" data-pending="${Boolean(pending)}"${isReal ? ' disabled aria-disabled="true" title="real folder, not a link"' : ""}></button>`;
+    const blockedByWhitelist = protectedSkill && scope === "global" && isLinked;
+    const disabledAttr = isReal
+      ? ' disabled aria-disabled="true" title="real folder, not a link"'
+      : blockedByWhitelist
+        ? ' disabled aria-disabled="true" title="whitelisted: remove protection first to turn off global links"'
+        : "";
+    const toggle = `<button class="toggle" role="switch" aria-label="toggle ${esc(root)}" data-link-toggle="${esc(root)}" data-link-scope="${scope}" data-on="${shownOn}" data-link="${isLink}" data-real="${isReal}" aria-checked="${shownOn}" data-pending="${Boolean(pending)}"${disabledAttr}></button>`;
     return `<div class="folder" data-pending="${Boolean(pending)}"><span class="p agent">${esc(rootLabel(root))}</span><span class="k root">${esc(root)}</span>${toggle}</div>`;
   }).join("");
   const linkCount = targets.filter((target) => target.kind === "link").length;
@@ -503,33 +575,77 @@ function inspectorBody(skill: Skill): string {
   const resolve = kind === "dupe"
     ? `<div class="dupe-banner"><span>${esc(KIND_MEANING.dupe)}</span><button class="pill" data-manage="cleanup">Resolve duplicate</button></div>`
     : "";
+  const protectBanner = protectedSkill
+    ? `<div class="protect-banner"><span>Whitelisted. Remove protection before turning off global links.</span><button class="pill" data-manage="unprotect">Unprotect</button></div>`
+    : "";
+  const effectiveCount = (targetScope: LinkScope, list: string[]): { on: number; pending: boolean } => {
+    let on = 0;
+    let pending = false;
+    for (const r of list) {
+      const st = stagedFor(skill.name, r, targetScope);
+      if (st) pending = true;
+      if (st ? st.on : Boolean(targetAt(skill, targetScope, r))) on++;
+    }
+    return { on, pending };
+  };
+  const globalTargets = targets.filter((target) => target.scope === "global");
+  const globalRoots = knownRootsFor(skill, "global");
+  const globalEff = effectiveCount("global", globalRoots);
+  const globalOn = globalEff.on > 0;
+  const globalBlocked = protectedSkill && globalOn;
+  const globalSwitch = `<button class="toggle" role="switch" aria-label="toggle global everywhere" data-scope-toggle="global" data-on="${globalOn}" aria-checked="${globalOn}" data-pending="${globalEff.pending}"${globalBlocked ? ' disabled aria-disabled="true" title="whitelisted: remove protection first to turn off global links"' : ""}></button>`;
+  const projectEff = scope === "project" ? effectiveCount("project", roots) : { on: 0, pending: false };
+  const projectOn = projectEff.on > 0;
+  const projectOnlyReal = scope === "project" && projectOn && activeTargets.every((t) => t.kind === "dir") && !projectEff.pending;
+  const projectSwitch = `<button class="toggle" role="switch" aria-label="toggle in this project" data-scope-toggle="project" data-on="${projectOn}" aria-checked="${projectOn}" data-pending="${projectEff.pending}"${projectOnlyReal ? ' disabled aria-disabled="true" title="real folder, not a link"' : ""}></button>`;
+  const quickSwitches = `<div class="quick-switches">
+      <div class="quick-row" data-pending="${globalEff.pending}">
+        <div class="quick-meta"><b>Global</b><span>${globalEff.on} of ${globalRoots.length} agents · every project</span></div>
+        ${globalSwitch}
+      </div>
+      ${scope === "project" ? `<div class="quick-row" data-pending="${projectEff.pending}">
+        <div class="quick-meta"><b>${esc(repoName() || "This project")}</b><span>${projectEff.on} of ${roots.length} agents · this repo only</span></div>
+        ${projectSwitch}
+      </div>` : ""}
+      ${scope === "project" ? `<div class="scope-summary-actions">${globalTargets.length === 0 ? '<button class="pill" data-manage="enable-global">Enable globally</button>' : ""}<button class="pill" data-manage="open-global">Manage global</button></div>` : ""}
+    </div>`;
+  const activeHeading = scope === "project"
+    ? `active in ${repoName() || "this project"} · ${activeTargets.length} of ${roots.length}`
+    : `active globally · ${activeTargets.length} of ${roots.length}`;
+  const openPerAgent = (scope === "project" ? projectEff.pending : globalEff.pending)
+    || (activeTargets.length > 0 && activeTargets.length < roots.length);
 
   return `${label("inspector")}
     <h2>${esc(skill.name)}</h2>
-    ${chipRow([chip(esc(KIND_LABEL[kind]), "accent"), skill.owner ? chip(esc(skill.owner)) : "", skill.favorite ? chip("favorite", "accent") : ""])}
+    ${chipRow([chip(esc(KIND_LABEL[kind]), "accent"), skill.owner ? chip(esc(skill.owner)) : "", skill.favorite ? chip("favorite", "accent") : "", protectedSkill ? chip("protected", "accent") : ""])}
     ${resolve}
+    ${protectBanner}
     ${hair()}
     ${kv("catalog, per session", `${human(bytesTokens(skill.bytes))} tok`)}
     ${kv("body, only when invoked", `${human(bytesTokens(skill.bodyBytes))} tok`)}
     ${skill.tags.length ? kv("tags", skill.tags.map(esc).join(", ")) : ""}
     ${hair()}
-    ${label(`active in · ${activeTargets.length} of ${roots.length}`)}
-    <div class="insp-list">${activeRows || '<p class="hint">No agent root carries this skill yet.</p>'}</div>
-    <div class="stored"><span>stored in</span><span class="path">${esc(storedIn)}</span></div>
-    <p class="hint">Toggling links the skill into that folder. Off removes the link, the skill stays in your library.</p>
-    <button class="pill add-agent" id="add-agent-root">${icon("plus", 12)} Add another agent</button>
+    ${label("quick switch")}
+    ${quickSwitches}
+    <details class="agent-details"${openPerAgent ? " open" : ""}>
+      <summary><span>${esc(activeHeading)}</span><span class="k">per agent</span></summary>
+      <div class="insp-list">${activeRows || '<p class="hint">No agent root carries this skill yet.</p>'}</div>
+      <div class="stored"><span>stored in</span><span class="path">${esc(storedIn)}</span></div>
+      <button class="pill add-agent" id="add-agent-root">${icon("plus", 12)} Add another agent</button>
+    </details>
+    <p class="hint">Switches stage link changes. Click Sync above to write them; off never deletes the library copy.</p>
     ${hair()}
     <div class="insp-actions">
-      <button class="pill" data-manage="off-everywhere"${linkCount === 0 ? " disabled" : ""}>Turn off everywhere</button>
-      <button class="pill" data-manage="uninstall">Archive</button>
-      <button class="pill" data-manage="adopt" data-root="${esc(adopt.root)}" data-root-scope="${adopt.scope}"${adopt.root ? "" : " disabled"}>Adopt real folder</button>
-      <button class="pill" data-manage="copy-link">Copy as link</button>
-      <button class="pill" data-manage="copy-folder">Copy as folder</button>
-      <button class="pill" data-manage="cleanup">Cleanup</button>
+      <button class="pill${protectedSkill ? " protected-on" : ""}" data-manage="${protectedSkill ? "unprotect" : "protect"}">${protectedSkill ? "Remove protection" : "Protect skill"}</button>
+      ${adopt.root ? `<button class="pill" data-manage="adopt" data-root="${esc(adopt.root)}" data-root-scope="${adopt.scope}">Adopt real folder</button>` : ""}
       <button class="pill" id="open-skill-folder" data-path="${esc(targetPath)}"${targetPath ? "" : " disabled"}>${icon("redo-circle", 12)} Open folder</button>
+      <button class="pill" id="favorite">${skill.favorite ? "Remove favorite" : "Mark favorite"}</button>
     </div>
-    <div class="spacer"></div>
-    <button class="pill" id="favorite" style="justify-content:center">${skill.favorite ? "Remove favorite" : "Mark favorite"}</button>`;
+    <div class="insp-danger">
+      <button class="pill danger-pill" data-manage="off-everywhere"${linkCount === 0 ? " disabled" : ""}>Turn off everywhere</button>
+      <button class="pill danger-pill" data-manage="uninstall">Archive</button>
+    </div>
+    <div class="spacer"></div>`;
 }
 
 function kindAt(skill: Skill, scope: LinkScope, root: string): Kind {
@@ -580,15 +696,6 @@ function treeBody(): string {
 
 const DEFAULT_ROOT = ".agents/skills";
 
-export function addRoot(): string {
-  return localStorage.getItem("skilldeck-add-root") ?? DEFAULT_ROOT;
-}
-
-export function saveAddRoot(root: string): void {
-  localStorage.setItem("skilldeck-add-root", root);
-  state.notice = `new skills land in ${root}`;
-}
-
 function repoArg(): string | undefined {
   return state.scope === "global" ? undefined : state.scope;
 }
@@ -603,6 +710,20 @@ export async function toggleFavorite(name: string): Promise<void> {
   await loadSkills();
 }
 
+// Protecting a skill is engine state, not a link change, so it writes at once
+// and skips the Sync bar. Removing protection never unlinks the skill.
+export async function setProtection(name: string, on: boolean): Promise<void> {
+  try {
+    await setWhitelistSkill(name, on);
+    state.notice = on
+      ? `protected ${name}, it now loads in every project`
+      : `removed ${name} from the whitelist, its current links stay`;
+  } catch (err) {
+    state.error = String(err);
+  }
+  await load();
+}
+
 // One click stages the opposite of what the row shows; Sync writes it.
 export async function toggleLink(name: string, root: string, on: boolean, scope: LinkScope = panelScope()): Promise<void> {
   const skill = state.skills.find((item) => item.name === name);
@@ -613,8 +734,63 @@ export async function toggleLink(name: string, root: string, on: boolean, scope:
     state.notice = `${name} in ${root} is a real folder, not a link. Use Archive or Resolve duplicate.`;
     return;
   }
+  if (on && scope === "global" && state.protectedSkills.includes(name)) {
+    state.notice = `${name} is whitelisted. Press Unprotect first to turn off global links.`;
+    return;
+  }
   stageLink(name, root, scope, !on);
   state.notice = `staged ${on ? "off" : "link"} ${root}${scope === "project" ? " in this project" : ""}, press Sync to write it`;
+}
+
+export async function toggleScope(name: string, scope: LinkScope, on: boolean): Promise<void> {
+  const skill = state.skills.find((item) => item.name === name);
+  if (!skill) return;
+  if (on) {
+    if (skill.library === false) {
+      const dir = targetsOf(skill).find((target) => target.kind === "dir");
+      state.notice = dir
+        ? `${name} is not in the library yet. Press Adopt real folder first, then Enable globally.`
+        : `${name} has no library copy yet. Import it into the library first.`;
+      return;
+    }
+    const roots = knownRootsFor(skill, scope);
+    let count = 0;
+    for (const root of roots) {
+      const existing = targetAt(skill, scope, root);
+      const pending = stagedFor(name, root, scope);
+      if (pending ? pending.on : Boolean(existing)) continue;
+      stageLink(name, root, scope, true);
+      count++;
+    }
+    state.notice = count
+      ? `staged ${scope} link for ${name} in ${count} root${count === 1 ? "" : "s"}, press Sync to write it`
+      : `${name} is already linked ${scope === "global" ? "globally" : "in this project"}`;
+    return;
+  }
+  if (scope === "global" && state.protectedSkills.includes(name)) {
+    state.notice = `${name} is whitelisted. Press Unprotect first to turn off global links.`;
+    return;
+  }
+  const roots = knownRootsFor(skill, scope);
+  let count = 0;
+  let realOnly = false;
+  for (const root of roots) {
+    const target = targetAt(skill, scope, root);
+    const pending = stagedFor(name, root, scope);
+    if (target?.kind === "dir") { realOnly = true; continue; }
+    if (pending ? !pending.on : !target) continue;
+    stageLink(name, root, scope, false);
+    count++;
+  }
+  state.notice = count
+    ? `staged off for ${count} ${scope} root${count === 1 ? "" : "s"}, press Sync to write it`
+    : realOnly
+      ? `${name} is a real folder in this project, not a link. Use Archive or Resolve duplicate.`
+      : `${name} has no ${scope} links to turn off`;
+}
+
+export async function enableGlobally(name: string): Promise<void> {
+  await toggleScope(name, "global", true);
 }
 
 // Every root the skill currently sits in, staged off. The library copy stays,
@@ -622,10 +798,11 @@ export async function toggleLink(name: string, root: string, on: boolean, scope:
 export async function turnOffEverywhere(name: string): Promise<void> {
   const skill = state.skills.find((item) => item.name === name);
   if (!skill) return;
-  const targets = targetsOf(skill).filter((target) => target.kind === "link");
+  const protectedSkill = state.protectedSkills.includes(name);
+  const targets = targetsOf(skill).filter((target) => target.kind === "link" && !(protectedSkill && target.scope === "global"));
   for (const target of targets) stageLink(name, target.root, target.scope, false);
   state.notice = targets.length === 0
-    ? "no links to turn off, the library copy is already unlinked"
+    ? (protectedSkill ? `${name} is whitelisted. Press Unprotect first to turn off global links.` : "no links to turn off, the library copy is already unlinked")
     : `staged off for ${targets.length} root${targets.length === 1 ? "" : "s"}, press Sync to write it`;
 }
 
@@ -791,22 +968,11 @@ export async function adoptRoot(name: string, root: string, scope: LinkScope = p
   await load();
 }
 
-export async function copyToRoot(name: string, mode: "link" | "copy"): Promise<void> {
-  const scope = panelScope();
-  try {
-    await copySkill(name, addRoot(), mode, repoFor(scope), scope);
-    state.notice = `${mode === "copy" ? "copied" : "linked"} ${name} to ${addRoot()}`;
-  } catch (err) {
-    state.error = String(err);
-  }
-  await load();
-}
-
 // The kept root is the global one, so a duplicate project copy collapses into a
 // symlink to the library. A root whose content differs is skipped, never overwritten.
 export async function cleanupRoots(name: string, apply: boolean): Promise<void> {
   const skill = state.skills.find((item) => item.name === name);
-  const keep = (skill && targetsOf(skill).find((target) => target.scope === "global")?.root) ?? addRoot();
+  const keep = (skill && targetsOf(skill).find((target) => target.scope === "global")?.root) ?? DEFAULT_ROOT;
   try {
     const res = await cleanupSkill(name, keep, repoArg() ?? ".", !apply);
     const lines = res.changed.map((change) => `${change.root}: ${change.action}`).join("; ");

@@ -1,5 +1,5 @@
 import type { View } from "./engine";
-import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, setScope, sortedSkills, state } from "./engine";
+import { addRepo, loadProfiles, loadRepos, loadVersions, pickFolder, root, scopeLabel, setScope, state } from "./engine";
 import { errorBlock } from "./ui/empty";
 import { esc } from "./ui/format";
 import { brandMark, icon, scopeIcon, scopeMeaning } from "./ui/icons";
@@ -74,7 +74,7 @@ function nav(view: View, label: string, count: string): string {
   return `<button class="nav" data-view="${view}" data-active="${state.view === view}"><span class="label">${label}</span><span class="count">${esc(count)}</span></button>`;
 }
 
-const LEGEND_TONES = ["both", "global", "project", "pool", "off", "broken", "orphan"];
+const LEGEND_TONES = ["both", "global", "project", "off", "broken", "orphan"];
 
 function scopeCounts(): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -83,10 +83,8 @@ function scopeCounts(): Record<string, number> {
 }
 
 function legend(counts: Record<string, number>): string {
-  // The mark carries its meaning in a tooltip, since an icon alone does not
-  // explain what "pool" or "broken" mean.
   return LEGEND_TONES.map((tone) =>
-    `<div class="legend" tabindex="0" data-hint="${esc(scopeMeaning(tone))}" aria-label="${esc(tone)}: ${esc(scopeMeaning(tone))}"><span class="mark" data-tone="${tone}">${scopeIcon(tone, 12)}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></div>`,
+    `<button type="button" class="legend" data-scope-filter="${tone}" data-active="${state.scopeFilter === tone}" data-hint="${esc(scopeMeaning(tone))}" aria-pressed="${state.scopeFilter === tone}" aria-label="Filter ${esc(tone)}: ${esc(scopeMeaning(tone))}"><span class="mark" data-tone="${tone}">${scopeIcon(tone, 12)}</span><span class="label">${tone}</span><span class="count">${counts[tone] ?? 0}</span></button>`,
   ).join("");
 }
 
@@ -130,7 +128,25 @@ function popover(): string {
 
 function statusBar(): string {
   const hint = state.view === "skills" ? "<span><kbd>f</kbd>favorite</span><span><kbd>/</kbd>search</span>" : "";
-  return `<footer class="status"><span><kbd>1-5</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : state.notice ? esc(state.notice) : "engine connected"}</span></footer>`;
+  return `<footer class="status"><span><kbd>1-7</kbd>view</span><span><kbd>↑↓</kbd>select</span>${hint}<span><kbd>?</kbd>guide</span><span><kbd>r</kbd>reload</span><span class="spacer"></span><span>${state.error ? esc(state.error) : state.notice ? esc(state.notice) : "engine connected"}</span></footer>`;
+}
+
+// Surface the latest action notice near the work area so staged/saved messages
+// are visible without scanning the bottom-right status bar.
+let noticeTimer = 0;
+let lastNotice = "";
+
+function scheduleNoticeClear(): void {
+  if (state.notice === lastNotice) return;
+  lastNotice = state.notice;
+  window.clearTimeout(noticeTimer);
+  if (!state.notice) return;
+  noticeTimer = window.setTimeout(() => {
+    if (state.notice !== lastNotice) return;
+    state.notice = "";
+    lastNotice = "";
+    render();
+  }, 5000);
 }
 
 // ---------------------------------------------------------------- shell
@@ -177,13 +193,17 @@ function render(): void {
   const mainHtml = cut >= 0 ? viewHtml.slice(0, cut) : viewHtml;
   const inspHtml = cut >= 0 ? viewHtml.slice(cut) : "";
   const banner = state.error ? errorBlock(esc(state.error)) : "";
+  const toast = !state.error && state.notice
+    ? `<div class="toast" role="status"><span class="dot"></span><span class="text">${esc(state.notice)}</span><button type="button" class="toast-close" id="dismiss-notice" aria-label="Dismiss notice">${icon("x", 10)}</button></div>`
+    : "";
+  scheduleNoticeClear();
   try {
   root.innerHTML = `<div class="win">
     <header class="chrome" data-tauri-drag-region>
       <div class="brand"><span class="brand-mark">${brandMark(22)}</span><span class="brand-name">skilldeck</span></div>
       <button class="ctx" id="scope-chip" aria-expanded="${state.scopeOpen}"><b>${state.scope === "global" ? "global" : "project"}</b>${state.scope === "global" ? "" : " " + esc(scopeLabel())}<span class="ctxcount">${state.repos.length} repos</span><span class="ctx-caret">${icon("angle-down", 14)}</span></button>
       ${state.scopeOpen ? popover() : ""}
-      <div class="chrome-right"><button class="pill icon-pill" data-theme-toggle aria-label="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}" title="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}">${state.theme === "dark" ? icon("sun", 14) : icon("moon3", 14)}</button><button class="pill icon-pill" id="reload" aria-label="Reload view" title="Reload view">${icon("refresh", 14)}</button></div>
+      <div class="chrome-right"><button class="pill icon-pill" id="open-guide" aria-label="Interactive guide" title="Interactive guide (?)" data-active="${state.view === "onboarding"}">${icon("help", 14)}</button><button class="pill icon-pill" data-theme-toggle aria-label="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}" title="${state.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}">${state.theme === "dark" ? icon("sun", 14) : icon("moon3", 14)}</button><button class="pill icon-pill" id="reload" aria-label="Reload view" title="Reload view">${icon("refresh", 14)}</button></div>
     </header>
     <div class="body">
       <aside class="rail"><div class="rail-scroll">
@@ -198,11 +218,11 @@ function render(): void {
         <p class="rail-label gap">profiles</p>
         ${state.profiles.length === 0
           ? '<p class="hint">No profiles yet.</p>'
-          : state.profiles.map((p) => `<div class="profile" data-active="${p.name === state.activeProfile}"><span class="dot"></span><span class="label">${esc(p.name)}</span><span class="count">${p.global.length + p.project.length}</span></div>`).join("")}
+          : state.profiles.map((p) => `<button type="button" class="profile" data-sidebar-profile="${esc(p.name)}" data-active="${p.name === state.activeProfile}"><span class="dot"></span><span class="label">${esc(p.name)}</span><span class="count">${p.global.length + p.project.length}</span></button>`).join("")}
         <p class="rail-label gap">scope</p>
         ${legend(scopeCounts())}
       </div><div class="rail-foot">engine: python packages/engine</div></aside>
-      <section class="main">${banner}${mainHtml}</section>
+      <section class="main">${banner}${mainHtml}${toast}</section>
       ${inspHtml}
     </div>
     ${statusBar()}
@@ -226,8 +246,20 @@ function wire(): void {
   root.querySelectorAll<HTMLElement>("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       state.view = button.dataset.view as View;
+      if (state.view === "profiles") state.profileDetail = false;
       render();
       void loadView(state.view);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-sidebar-profile]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const name = button.dataset.sidebarProfile ?? "";
+      if (!name) return;
+      state.selected.profiles = name;
+      state.profileDetail = true;
+      state.view = "profiles";
+      render();
+      void loadView("profiles");
     });
   });
   root.querySelectorAll<HTMLElement>("[data-collapse]").forEach((head) => {
@@ -243,10 +275,33 @@ function wire(): void {
       if (target.dataset.toggleMcp) return;
       const view = row.dataset.select as View;
       state.selected[view] = row.dataset.name ?? "";
+      if (view === "skills") {
+        skills.closeRepair();
+        skills.closeWhitelist();
+      }
       // A profile row opens its detail; the data is already loaded.
       if (view === "profiles") state.profileDetail = true;
       render();
     });
+  });
+  root.querySelectorAll<HTMLElement>("[data-scope-filter]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const tone = button.dataset.scopeFilter ?? "";
+      state.scopeFilter = state.scopeFilter === tone ? "" : tone;
+      if (state.view !== "skills") {
+        state.view = "skills";
+        render();
+        void loadView("skills");
+        return;
+      }
+      render();
+    });
+  });
+  document.getElementById("dismiss-notice")?.addEventListener("click", () => {
+    state.notice = "";
+    lastNotice = "";
+    window.clearTimeout(noticeTimer);
+    render();
   });
   document.getElementById("profile-back")?.addEventListener("click", () => {
     state.profileDetail = false;
@@ -284,9 +339,17 @@ function wire(): void {
     void loadView("add-source");
   });
   document.getElementById("open-import")?.addEventListener("click", () => {
-    state.view = "import";
+    state.view = "add-source";
     render();
-    void loadView("import");
+    void loadView("add-source");
+  });
+  root.querySelectorAll<HTMLElement>("[data-add-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.dataset.addTab === "import" ? "import" : "add-source";
+      state.view = next;
+      render();
+      void loadView(next);
+    });
   });
   root.querySelectorAll<HTMLElement>("[data-repair]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -318,6 +381,13 @@ function wire(): void {
           })
           .then(render);
       }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-whitelist]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.whitelist === "close") skills.closeWhitelist();
+      else skills.openWhitelist();
+      render();
     });
   });
   document.getElementById("scope-chip")?.addEventListener("click", (event) => {
@@ -369,10 +439,79 @@ function wire(): void {
     const again = document.getElementById("scope-filter") as HTMLInputElement | null;
     again?.focus();
   });
-  document.getElementById("onboarding-continue")?.addEventListener("click", () => {
-    state.view = "import";
+  document.getElementById("open-guide")?.addEventListener("click", () => {
+    if (state.view === "onboarding") {
+      state.view = "skills";
+      render();
+      return;
+    }
+    onboardingView.open(0);
+    state.view = "onboarding";
     render();
-    void loadView("import");
+    void loadView("onboarding");
+  });
+  root.querySelectorAll<HTMLElement>("[data-back]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset.back as View;
+      state.view = target;
+      render();
+      void loadView(target);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-guide-step]").forEach((button) => {
+    button.addEventListener("click", () => {
+      onboardingView.setStep(Number(button.dataset.guideStep));
+      render();
+    });
+  });
+  document.getElementById("onboarding-prev")?.addEventListener("click", () => {
+    onboardingView.prevStep();
+    render();
+  });
+  document.getElementById("onboarding-next")?.addEventListener("click", () => {
+    onboardingView.nextStep();
+    render();
+  });
+  document.getElementById("onboarding-done")?.addEventListener("click", () => {
+    void onboardingView.finish().then(() => { state.view = "skills"; render(); });
+  });
+  root.querySelectorAll<HTMLElement>("[data-guide-go]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.dataset.guideGo as View;
+      void onboardingView.finish().then(() => {
+        state.view = next;
+        render();
+        void loadView(next);
+      });
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-guide-repo]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const repo = button.dataset.guideRepo ?? "";
+      if (!repo) return;
+      void onboardingView.finish().then(() => {
+        state.scope = repo;
+        state.view = "skills";
+        render();
+        void loadView("skills");
+      });
+    });
+  });
+  document.getElementById("onboarding-continue")?.addEventListener("click", (event) => {
+    const next = (event.currentTarget as HTMLElement).dataset.onboardingTarget === "add-source" ? "add-source" : "import";
+    void onboardingView.finish().then(() => {
+      state.view = next;
+      render();
+      void loadView(next);
+    });
+  });
+  document.getElementById("onboarding-browse")?.addEventListener("click", () => {
+    void pickFolder()
+      .then((picked) => {
+        if (!picked) return;
+        return addRepo(picked).then(() => loadRepos()).then(() => { state.notice = `repo added: ${picked}`; render(); });
+      })
+      .catch((err) => { state.error = String(err); render(); });
   });
   document.getElementById("onboarding-skip")?.addEventListener("click", () => {
     // Bound first: the constraints gate greps for a skipped test call by its
@@ -516,18 +655,23 @@ function wire(): void {
       void skills.pruneBrokenLinks().then(render);
     });
   });
-  document.getElementById("save-add-root")?.addEventListener("click", () => {
-    const field = document.getElementById("add-root") as HTMLInputElement | null;
-    const value = field?.value.trim() ?? "";
-    if (!value) return;
-    skills.saveAddRoot(value);
-    render();
-  });
   root.querySelectorAll<HTMLElement>("[data-manage]").forEach((button) => {
     button.addEventListener("click", () => {
       const action = button.dataset.manage ?? "";
       const name = state.selected.skills;
       if (!name) return;
+      if (action === "protect" || action === "unprotect") {
+        void skills.setProtection(name, action === "protect").then(render);
+        return;
+      }
+      if (action === "open-global") {
+        pickScope("global");
+        return;
+      }
+      if (action === "enable-global") {
+        void skills.enableGlobally(name).then(render);
+        return;
+      }
       if (action === "off-everywhere") {
         if (!confirmed(button)) return;
         void skills.turnOffEverywhere(name).then(render);
@@ -543,9 +687,13 @@ function wire(): void {
         void skills.adoptRoot(name, button.dataset.root ?? "", scope).then(render);
         return;
       }
-      if (action === "copy-link") { void skills.copyToRoot(name, "link").then(render); return; }
-      if (action === "copy-folder") { void skills.copyToRoot(name, "copy").then(render); return; }
       if (action === "cleanup") { void skills.cleanupRoots(name, true).then(render); return; }
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-protect]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const name = button.dataset.name ?? "";
+      if (name) void skills.setProtection(name, button.dataset.protect === "on").then(render);
     });
   });
   root.querySelectorAll<HTMLElement>("[data-archived]").forEach((button) => {
@@ -558,6 +706,14 @@ function wire(): void {
         return;
       }
       void skills.enableSkill(name).then(render);
+    });
+  });
+  root.querySelectorAll<HTMLElement>("[data-scope-toggle]").forEach((toggle) => {
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const scope = toggle.dataset.scopeToggle === "project" ? "project" : "global";
+      const currentlyOn = toggle.dataset.on === "true";
+      void skills.toggleScope(state.selected.skills, scope, !currentlyOn).then(render);
     });
   });
   root.querySelectorAll<HTMLElement>("[data-link-toggle]").forEach((toggle) => {
@@ -584,10 +740,9 @@ function wire(): void {
     void skills.openFolder(path).then(render);
   });
   document.getElementById("add-agent-root")?.addEventListener("click", () => {
-    // Roots are configured on the Agents screen, so send the user there.
-    state.view = "agents";
+    state.view = "paths";
     render();
-    void loadView("agents");
+    void loadView("paths");
   });
   root.querySelectorAll<HTMLElement>("[data-filter]").forEach((chipEl) => {
     chipEl.addEventListener("click", () => {
@@ -621,6 +776,16 @@ function wire(): void {
     void profiles.duplicate(name, `${name}-copy`).then(render);
   });
 
+  document.getElementById("versions-refresh")?.addEventListener("click", () => {
+    void versions.refresh().then(render);
+  });
+  root.querySelectorAll<HTMLElement>("[data-usage-window]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const raw = Number(button.dataset.usageWindow);
+      const days: 7 | 30 | 90 = raw === 7 ? 7 : raw === 90 ? 90 : 30;
+      void usage.setWindow(days).then(render);
+    });
+  });
   document.getElementById("preview-update")?.addEventListener("click", () => {
     const name = (document.getElementById("preview-update") as HTMLElement).dataset.name ?? "";
     void versions.previewUpdate(name).then(render);
@@ -651,7 +816,7 @@ function wire(): void {
 }
 
 export function start(): void {
-  const viewKeys: View[] = ["skills", "favourites", "mcp", "agents", "versions"];
+  const viewKeys: View[] = ["skills", "favourites", "profiles", "mcp", "agents", "versions", "usage"];
   document.addEventListener("keydown", (event) => {
     const typing = event.target instanceof HTMLInputElement;
     const index = Number(event.key) - 1;
@@ -688,16 +853,49 @@ export function start(): void {
       }
     }
     if (typing) return;
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (state.view === "skills" || state.view === "favourites")) {
+    const navigable = (view: View): string[] | null => {
+      if (view === "skills") return skills.visibleSkillNames();
+      if (view === "favourites") return favourites.visibleNames();
+      if (view === "profiles") return state.profileDetail ? null : profiles.visibleNames();
+      if (view === "mcp") return mcp.visibleNames();
+      if (view === "agents") return agents.visibleNames();
+      if (view === "versions") return versions.visibleNames();
+      if (view === "usage") return usage.visibleNames();
+      return null;
+    };
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const names = navigable(state.view);
+      if (!names || names.length === 0) return;
       event.preventDefault();
-      const names = state.view === "skills"
-        ? skills.visibleSkillNames()
-        : sortedSkills().map((skill) => skill.name);
-      if (names.length === 0) return;
       const current = names.indexOf(state.selected[state.view]);
       const step = event.key === "ArrowDown" ? 1 : -1;
       const next = current < 0 ? 0 : (current + step + names.length) % names.length;
       state.selected[state.view] = names[next];
+      render();
+      return;
+    }
+    if (event.key === "Enter" && state.view === "profiles" && !state.profileDetail && state.selected.profiles) {
+      event.preventDefault();
+      state.profileDetail = true;
+      render();
+      return;
+    }
+    if (event.key === "Escape" && state.view === "profiles" && state.profileDetail) {
+      state.profileDetail = false;
+      render();
+      return;
+    }
+    if (event.key === "?") {
+      event.preventDefault();
+      if (state.view === "onboarding") { state.view = "skills"; render(); return; }
+      onboardingView.open(0);
+      state.view = "onboarding";
+      render();
+      void loadView("onboarding");
+      return;
+    }
+    if (event.key === "Escape" && state.view === "onboarding") {
+      state.view = "skills";
       render();
       return;
     }

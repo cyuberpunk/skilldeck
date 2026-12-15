@@ -32,7 +32,7 @@ export function render(): string {
   const selected = state.agents.find((a) => a.key === state.selected.agents);
   const shared = state.agents.filter((a) => a.globalPath === ".agents/skills");
   const withMcp = state.agents.filter((a) => a.mcp > 0);
-  const rows = [...state.agents].sort((a, b) => a.name.localeCompare(b.name));
+  const rows = sortedAgents();
   const body = rows.map((a) => tableRow("agent", [
     `<span class="aname">${esc(a.name)}</span>`,
     `<span class="kind">${esc(a.manager || "cli")}</span>`,
@@ -77,4 +77,12 @@ export function render(): string {
     </div>
     <div class="list">${tableHead("agent-head", ["agent", "kind", "skills", "mcp"])}<div class="rows">${state.agents.length === 0 ? emptyBlock("No agents detected.", "Install an agent or create its config folder, then press r.") : body}</div></div>
     <aside class="insp">${insp}</aside>`;
+}
+
+function sortedAgents() {
+  return [...state.agents].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function visibleNames(): string[] {
+  return sortedAgents().map((a) => a.key);
 }

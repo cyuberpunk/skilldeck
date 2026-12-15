@@ -11,7 +11,7 @@
 
 *Stop paying 20k+ prompt tokens for idle skills and unused MCP tool schemas on every turn.*
 
-[Bahasa Indonesia](README-id.md) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [TUI guide](#the-tui) · [Tutorials](#tutorials) · [CLI](#cli-reference) · [Development](#development)
+[Bahasa Indonesia](README-id.md) · [Changelog](CHANGELOG.md) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [TUI guide](#the-tui) · [Tutorials](#tutorials) · [CLI](#cli-reference) · [Development](#development)
 
 <br/>
 
@@ -115,7 +115,7 @@ Turning a skill off removes those links and leaves the library copy untouched.
 | `dupe` | a real folder in a project root plus a global copy | the project copy shadows the global one |
 | `link` | a symlink in a project root with no global link | only this repository |
 | `off` | only the library copy | nowhere |
-| `archived` | a folder under `~/.dsh/skill-archive` | nowhere |
+| `archived` | a folder under `~/.agents/library/archive` | nowhere |
 | `pool` | a staged skill in `~/.dsh/skills-ondemand` | nowhere until linked |
 | `orphan` | a folder with no `SKILL.md` and no links | nowhere |
 | `broken` | a symlink whose target is gone | nowhere |
@@ -155,9 +155,11 @@ after
   skilldeck --turn-off api-design
 ```
 
-Skill changes reach a running DSH session on its next step. MCP changes through
-skilldeck need a DSH restart because DSH mounts MCP servers at startup. That
-asymmetry is why skilldeck is used at task boundaries, not in the middle of a turn.
+Skill changes reach a running agent on its next skill read. MCP changes through
+skilldeck are written only to DSH, which mounts its servers at startup, so a DSH
+toggle needs a restart. Other agents own their MCP configuration and are shown
+read-only. That asymmetry is why skilldeck is used at task boundaries, not in the
+middle of a turn.
 
 ---
 
@@ -188,7 +190,7 @@ Requirements:
 
 - Go 1.24+ to build the TUI.
 - Python 3.10+ for the engine. Standard library only, no pip packages.
-- zstd for reading compressed DSH transcripts in `usage` and `mcp measure`.
+- zstd for reading compressed DSH transcripts in `usage` and DSH schema measurement in `mcp measure`.
 - A Nerd Font for the rounded capsule keys. Optional, the layout works without it.
 
 ### First run
@@ -417,8 +419,9 @@ Profiles and MCP:
 |---|---|
 | `Enter` on a profile | Apply its project list only |
 | `G` on a profile | Apply project and global lists |
-| `space` on an MCP server | Toggle it, with confirmation |
-| `!` on an MCP server | Toggle its whitelist pin |
+| `space` on a DSH MCP server | Toggle it, with confirmation |
+| `space` on any other MCP server | Read-only; edit that agent's own config |
+| `!` on a DSH MCP server | Toggle its whitelist pin |
 
 Agents:
 
@@ -602,7 +605,7 @@ python3 "$ENGINE" archive api-design
 python3 "$ENGINE" unarchive api-design
 ```
 
-Archive is not delete. The folder moves under `~/.dsh/skill-archive` and the state
+Archive is not delete. The folder moves under `~/.agents/library/archive` and the state
 file records which roots were linked, so `unarchive` relinks exactly those roots.
 If a root now holds a real folder, it is skipped and reported.
 
@@ -799,7 +802,7 @@ turn-on writes only into agents you actually run.
 | Pi | `pi` | `.agents/skills/` | `.pi/agent/skills` |
 | Sarvam Code | `sarvam-code` | `.agents/skills/` | `.sarvam/skills` |
 | Warp | `warp` | `.agents/skills/` | `.warp/skills` |
-| Zed | `zed` | `.agents/skills/` | `.zed/skills` |
+| Zed | `zed` | `.agents/skills/` | `.agents/skills` |
 | Zencoder | `zencoder` | `.agents/skills/` | `.zencoder/skills` |
 | CodeArts Agent | `codearts-agent` | `.codeartsdoer/skills/` | `.codeartsdoer/skills` |
 | CodeBuddy | `codebuddy` | `.codebuddy/skills/` | `.codebuddy/skills` |
@@ -868,6 +871,50 @@ all read that table.
 
 ---
 
+## MCP servers across agents
+
+The MCP view reads each installed agent's user-level MCP configuration. It groups
+rows by agent and names the source file in the inspector. A server that appears in
+two agents is two rows with independent state.
+
+| Agent | Config file | Servers key |
+|---|---|---|
+| DSH | `~/.dsh/storages/mcp_manager.json` | `tables.servers` |
+| Claude Code | `~/.claude.json` | `mcpServers` |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers` |
+| OpenCode | `~/.config/opencode/opencode.json` or `.jsonc` | `mcp` |
+| Grok Build | `~/.grok/config.toml` | `mcp_servers` |
+| OMP | `~/.omp/agent/mcp.json` | `mcpServers` |
+| Command Code | `~/.commandcode/mcp.json` | `mcpServers` |
+| Devin for Terminal | `~/.config/devin/mcp_config.json` | `mcpServers` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json`, `~/.codeium/windsurf-next/mcp_config.json`, or the Devin file | `mcpServers` |
+| Kiro CLI | `~/.kiro/settings/mcp.json` | `mcpServers` |
+| Pi | `~/.pi/agent/mcp.json` | `mcpServers` |
+| Hermes Agent | `~/.hermes/config.yaml` | `mcp_servers` |
+| Qoder CN | `~/.qoder-cn/settings.json` or `~/.qoder-cn/mcp.json` | `mcpServers` |
+| Zed | `~/.config/zed/settings.json` | `context_servers` |
+| fx | `~/.fx/mcp.json` | `mcpServers` |
+
+Only DSH rows are switchable here. A toggle writes DSH's MCP manager storage and
+needs a DSH restart. Every other row is read-only. The inspector gives the exact
+config path, and you change the file in that agent.
+
+Presence counts as on, unless the agent documents an enable flag that says off.
+Undocumented fields inside an entry are ignored. `mcp measure` and the schema token
+and tool counts are measured from DSH session transcripts. Other agents show empty
+numbers because those sessions are not measured yet.
+
+This release reads user-level MCP configs only. Per-project MCP scopes are not shown.
+
+```bash
+python3 "$ENGINE" mcp list
+python3 "$ENGINE" mcp list --json
+python3 "$ENGINE" mcp measure
+```
+
+---
+
+
 ## Profiles and whitelist
 
 Profiles live in `~/.agents/skill-profiles/<name>.json`:
@@ -875,12 +922,16 @@ Profiles live in `~/.agents/skill-profiles/<name>.json`:
 ```json
 {
   "name": "coding",
-  "description": "Rust and backend work",
-  "global": ["rust-testing", "rust-errors", "async-rust"],
-  "project": ["documentation-and-adrs", "spec-driven-development"],
+  "description": "Skills for the current task",
+  "global": [],
+  "project": [],
   "mcp": []
 }
 ```
+
+A new profile starts with an empty description and no skills or MCP servers
+selected. Add a short description and tick only what the task needs. The description
+is free text, so use whatever makes sense for the work.
 
 - Applying a profile validates every skill before writing anything.
 - A project-only apply reads `project` and leaves globals alone.
@@ -889,8 +940,9 @@ Profiles live in `~/.agents/skill-profiles/<name>.json`:
 - Whitelisted skills and MCP servers stay active across every profile switch and
   refuse `global <name> off` or `mcp off <name>` until unpinned.
 
-The desktop Skills and Profiles pages default to project-only as well. This is the
-safe default: changing the global set affects every repository on the machine.
+The desktop Skills list opens on the global scope. Profile detail has two separate
+actions, Apply to project and Apply with global, so replacing the global set is
+always a deliberate choice.
 
 ---
 
@@ -901,7 +953,7 @@ safe default: changing the global set affects every repository on the machine.
           |
           +-- global off -----------> links removed, folder stays
           |
-          +-- archive --------------> ~/.dsh/skill-archive/<name>-<stamp>
+          +-- archive --------------> ~/.agents/library/archive/<name>-<stamp>
           |
           +-- delete / purge -------> folder and links removed
 ```
@@ -924,12 +976,12 @@ it is a second step after archive and refuses an unarchived skill.
 ```text
 ~/.agents/
 ├── library/skills/<name>/SKILL.md    canonical library, outside every load path
+├── library/archive/<name>-<stamp>    archived library copies
 ├── skill-profiles/<name>.json        hand-editable profiles
 └── skill-state.json                  active profile, whitelist, usage, caches, 0600
 
 ~/.dsh/
 ├── skills/                           DSH global root
-├── skill-archive/                    archived library copies
 ├── import-backup/                    backups made by import
 └── storages/mcp_manager.json         DSH MCP enable flags, 0600
 
@@ -1022,6 +1074,8 @@ apply is `Enter` or plain `--profile`.
 
 **MCP changes do not show up.** DSH mounts MCP servers at startup. Restart DSH after
 a skilldeck MCP toggle. A toggle made inside DSH's own MCP manager needs no restart.
+MCP rows for other agents are read-only; edit the config file named in the
+inspector, then restart that agent.
 
 **The desktop app shows a permission error for `~/.agents/.skill-state.json.tmp`.**
 The app is running under a sandboxed launcher. Start it from your own terminal, or

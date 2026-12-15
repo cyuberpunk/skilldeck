@@ -2,6 +2,9 @@
 
 Real captures from the running app. The desktop app and the TUI read the same engine and the same state.
 
+Desktop captures were refreshed on 2026-12-14 at 2560 x 1760. TUI captures were
+refreshed on 2026-12-15 in Terminal REX and stored at 1600 px wide.
+
 ## Desktop app
 
 <table>
