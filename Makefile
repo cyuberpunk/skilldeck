@@ -46,6 +46,7 @@ desktop-app:
 desktop-dmg:
 	cd apps/desktop && pnpm tauri build --bundles dmg
 	@printf 'dmg: %s\n' "apps/desktop/src-tauri/target/release/bundle/dmg"
+	@printf 'next: ad-hoc sign the app and rebuild the image; see docs/packaging.md\n'
 
 check-constraints:
 	sh scripts/check-constraints.sh

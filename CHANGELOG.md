@@ -73,13 +73,13 @@ DMG in the shared 0.6.0 line.
 
 ### Desktop download
 
-- `skilldeck_0.6.0_aarch64.dmg` for Apple Silicon. Unsigned, not notarized,
+- `skilldeck_0.6.0_aarch64.dmg` for Apple Silicon. Ad-hoc signed, not notarized,
   and macOS may require the first-launch Gatekeeper step.
-- Size: 5,730,167 bytes.
+- Size: 6,329,361 bytes.
 - SHA-256:
 
 ```text
-de6c4fe2a2d6daeb60fc2a5bcec5fb8f7d4dbf64b82101b4b3949ed655686e08
+f5a28e9680a4cd1e2ffc28891f083355eddbbce148f5aeacae8b163137d36812
 ```
 
 Requirements: macOS, Apple Silicon, and the skilldeck CLI plus Python 3.10 or
