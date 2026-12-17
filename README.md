@@ -1031,6 +1031,24 @@ Open the `.app` bundle, not the bare binary: macOS takes the Dock icon from the
 bundle. Python 3.10 or newer is required at runtime. Requirements, screens, and
 limits live in [docs/desktop.md](docs/desktop.md).
 
+## Landing page
+
+The landing page is live at [skilldeck.cyuber.work](https://skilldeck.cyuber.work/).
+The static source lives in `site/`. It is a dependency-free build of the Doop
+design: one HTML file, local fonts and images, and a small script for the
+animated dither field, switchboard, Copy buttons, and anchor scrolling. No
+build step is required.
+
+```bash
+python3 -m http.server 4173 --bind 127.0.0.1 --directory site
+# open http://127.0.0.1:4173/
+```
+
+Cloudflare Pages project `skilldeck` serves a direct upload from `site/` at
+the custom domain. Deployment commands are in
+[site/README.md](site/README.md). Design rationale is in
+[docs/landing-style.md](docs/landing-style.md).
+
 ---
 
 ## Development
